@@ -2945,6 +2945,25 @@ def build_fastball_baseline(pitch_metrics: pd.DataFrame) -> pd.DataFrame:
     return fastball_rows.groupby("player_id").apply(_usage_weighted)
 
 
+def apply_delivery_modifier(base: pd.Series, modifier: pd.Series) -> pd.Series:
+    """Apply the delivery modifier so an unusual delivery can only ever help.
+
+    `base` is ceiling * effective_usage ** USAGE_RATE_EXPONENT, which is
+    negative for a pitch whose ceiling is below average. Multiplying a
+    negative base by a modifier > 1 (an unusual delivery) pushes it further
+    below zero, and by a modifier < 1 (an ordinary delivery) pulls it toward
+    zero -- the opposite of the intended direction. In the 2026 data that hit
+    473 of the 1,307 pitches with a modifier > 1 and 439 with a modifier < 1.
+
+    Positive base: multiply, exactly as before. Negative base: divide, so a
+    modifier > 1 shrinks the negative toward zero (helps) and < 1 grows it
+    (hurts). The two branches meet at zero, so there is no discontinuity, and
+    modifier is bounded well above zero (DELIVERY_MODIFIER_MIN), so the
+    division is safe. NaN base stays NaN.
+    """
+    return base.where(base < 0, base * modifier).where(base >= 0, base / modifier)
+
+
 def compute_pitch_quotients(pitch_metrics: pd.DataFrame, active_spin_fallback: pd.DataFrame,
                              delivery_modifiers: pd.DataFrame) -> pd.DataFrame:
     df = pitch_metrics.copy()
@@ -3221,8 +3240,9 @@ def compute_pitch_quotients(pitch_metrics: pd.DataFrame, active_spin_fallback: p
         # itself in isolation -- so the delivery modifier applies here, to
         # every pitch type, rather than only to a composite pitcher score.
         #
-        group["quotient"] = (
-            ceiling * (group["effective_usage"] ** USAGE_RATE_EXPONENT) * group["delivery_modifier"]
+        group["quotient"] = apply_delivery_modifier(
+            ceiling * (group["effective_usage"] ** USAGE_RATE_EXPONENT),
+            group["delivery_modifier"],
         )
         # display_score: the same information as quotient, just rescaled onto
         # a "100 = league average for this pitch type" scale (like Stuff+/
@@ -3440,8 +3460,9 @@ def compute_daily_display_scores(daily_agg: pd.DataFrame, pitch_metrics: pd.Data
         if day_group.empty:
             continue
 
-        day_group["daily_quotient"] = (
-            day_group["ceiling"] * (day_group["effective_usage"] ** USAGE_RATE_EXPONENT) * day_group["delivery_modifier"]
+        day_group["daily_quotient"] = apply_delivery_modifier(
+            day_group["ceiling"] * (day_group["effective_usage"] ** USAGE_RATE_EXPONENT),
+            day_group["delivery_modifier"],
         )
 
         season_quotient_mean = season_group["quotient"].mean()
