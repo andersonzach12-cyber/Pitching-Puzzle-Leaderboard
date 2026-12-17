@@ -1,28 +1,38 @@
 :root {
-  --ink: #1a1a1a;
-  --muted: #6b6b6b;
-  --line: #e3e3e3;
+  --ink: #14181c;
+  --muted: #5b636b;
+  --line: #dfe4e0;
   --accent: #14532d;
   --accent-bg: #eaf4ec;
   --accent-strong: #1f7a42;
-  --bg: #fafaf8;
+  --accent-soft: #9fd3b1;   /* light green used on the dark header band */
+  --bg: #ffffff;
+  --panel: #f4f6f4;         /* callouts and quiet panels */
+  --page-w: 900px;          /* content width; the home page widens it below */
+  --font-display: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", sans-serif;
+  --font-body: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
+
+body:has(main.home-page) { --page-w: 1100px; }
 
 * { box-sizing: border-box; }
 
 body {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(--font-body);
   color: var(--ink);
   background: var(--bg);
 }
 
+/* Header band: dark accent, left-aligned with the page content, condensed
+   all-caps title -- the same look as the pitcher cards. */
 .page-header {
   position: relative;
-  padding: 2rem 1.5rem 1rem;
-  text-align: center;
-  border-bottom: 1px solid var(--line);
-  background: white;
+  padding: 1.6rem max(1.5rem, calc((100vw - var(--page-w)) / 2 + 1.5rem)) 1.4rem;
+  text-align: left;
+  background: var(--accent);
+  color: #fff;
+  border-bottom: 5px solid var(--accent-strong);
 }
 
 /* Home page's top-right pitcher search -- a small, quiet control (icon +
@@ -40,26 +50,26 @@ body {
   align-items: center;
   gap: 0.3rem;
   margin-bottom: 0.25rem;
-  color: var(--muted);
+  color: var(--accent-soft);
   font-size: 0.72rem;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.1em;
   cursor: pointer;
 }
 
 .home-search-icon {
   width: 12px;
   height: 12px;
-  color: var(--muted);
+  color: var(--accent-soft);
   flex: 0 0 auto;
 }
 
 .home-search-wrap input {
   width: 190px;
   padding: 0.4rem 0.65rem;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
   font-size: 0.85rem;
   background: white;
   color: var(--ink);
@@ -86,36 +96,51 @@ body {
 }
 
 .page-header h1 {
-  margin: 0 0 0.25rem;
-  font-size: 1.9rem;
+  margin: 0 0 0.35rem;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 3rem;
+  line-height: 1;
+  letter-spacing: 0.005em;
+  text-transform: uppercase;
+}
+
+.page-header h1::before {
+  content: "Pitch analytics";
+  display: block;
+  margin-bottom: 0.5rem;
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: 0.72rem;
+  letter-spacing: 0.2em;
+  color: var(--accent-soft);
 }
 
 .subtitle {
   margin: 0;
-  color: var(--muted);
+  color: rgba(255, 255, 255, 0.82);
   max-width: 40rem;
-  margin: 0 auto;
 }
 
 .updated-at {
-  margin: 0.5rem 0 0;
-  font-size: 0.85rem;
-  color: var(--muted);
+  margin: 0.55rem 0 0;
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.62);
 }
 
 .home-link {
-  margin: 0 0 0.5rem;
+  margin: 0 0 0.9rem;
   text-align: left;
 }
 
 .home-link a {
-  color: var(--muted);
+  color: var(--accent-soft);
   font-size: 0.85rem;
   text-decoration: none;
 }
 
 .home-link a:hover {
-  color: var(--accent);
+  color: #fff;
   text-decoration: underline;
 }
 
@@ -150,16 +175,16 @@ body {
   display: block;
   background: white;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-top: 3px solid var(--accent);
+  border-radius: 4px;
   padding: 0.75rem 0.85rem 0.65rem;
   text-decoration: none;
   color: var(--ink);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
   transition: box-shadow 0.15s ease, transform 0.15s ease;
 }
 
 .pitch-card:hover {
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.09);
   transform: translateY(-1px);
 }
 
@@ -171,7 +196,11 @@ body {
 
 .pitch-card-title h3 {
   margin: 0 0 0.45rem;
-  font-size: 0.92rem;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--accent);
 }
 
@@ -217,7 +246,9 @@ body {
 }
 
 .home-value {
-  font-weight: 600;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--accent);
   flex: 0 0 auto;
@@ -251,14 +282,18 @@ body {
 .mover-box {
   background: white;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-top: 3px solid var(--accent);
+  border-radius: 4px;
   padding: 0.9rem 1.1rem 0.8rem;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
 }
 
 .mover-box h3 {
   margin: 0 0 0.5rem;
-  font-size: 1rem;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--accent);
 }
 
@@ -432,7 +467,7 @@ body {
 }
 
 main {
-  max-width: 900px;
+  max-width: var(--page-w);
   margin: 0 auto;
   padding: 1.5rem;
 }
@@ -441,7 +476,7 @@ main {
    leaderboard page's table-and-search layout, so it gets its own max-width
    rather than changing the shared default above. */
 main.home-page {
-  max-width: 1100px;
+  max-width: var(--page-w);
 }
 
 @media (max-width: 860px) {
@@ -476,8 +511,9 @@ main.home-page {
 .controls select {
   padding: 0.5rem 0.6rem;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 4px;
   font-size: 0.95rem;
+  font-family: inherit;
   width: 100%;
 }
 
@@ -498,7 +534,7 @@ main.home-page {
   right: 0;
   background: white;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 4px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
   z-index: 10;
   max-height: 260px;
@@ -539,8 +575,9 @@ main.home-page {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.5rem 1.25rem;
-  background: var(--accent-bg);
-  border-radius: 8px;
+  background: var(--panel);
+  border-left: 4px solid var(--accent);
+  border-radius: 4px;
   padding: 0.6rem 0.9rem;
   margin-bottom: 0.85rem;
   font-size: 0.85rem;
@@ -576,7 +613,7 @@ main.home-page {
 .table-toolbar button {
   background: none;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 4px;
   padding: 0.35rem 0.7rem;
   font-size: 0.85rem;
   color: var(--accent);
@@ -593,16 +630,12 @@ main.home-page {
    breaking the page layout. */
 .table-scroll {
   overflow-x: auto;
-  border-radius: 8px;
 }
 
 table {
   width: 100%;
   border-collapse: collapse;
   background: white;
-  border-radius: 8px;
-  overflow: hidden;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
 }
 
 th, td {
@@ -613,9 +646,13 @@ th, td {
 }
 
 th {
-  background: var(--accent-bg);
-  color: var(--accent);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.72rem;
   font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  border-bottom: 2px solid var(--accent);
   user-select: none;
   white-space: nowrap;
 }
@@ -663,7 +700,7 @@ tbody tr.data-row.expanded {
 .leaderboard-footer button {
   background: none;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 4px;
   padding: 0.35rem 0.7rem;
   font-size: 0.85rem;
   color: var(--accent);
@@ -693,25 +730,11 @@ td.value.metric {
   color: var(--muted);
 }
 
-/* Quick-scan color tiers for the quotient column -- darker/stronger accent
-   means a more unique pitch, so the eye can find the standouts without
-   reading every number. */
-td.value.tier-elite {
-  background: var(--accent);
-  color: white;
-  border-radius: 4px;
-}
-
-td.value.tier-strong {
-  background: var(--accent-strong);
-  color: white;
-  border-radius: 4px;
-}
-
-td.value.tier-good {
-  background: var(--accent-bg);
-  color: var(--accent);
-  border-radius: 4px;
+/* uScore+ cell on the leaderboard: the number, then a bar on the 80-135 scale
+   with a tick at 100 (league average) -- same treatment as the pitcher card. */
+td.value.score-cell {
+  display: table-cell;
+  white-space: nowrap;
 }
 
 .detail-row td {
@@ -755,7 +778,7 @@ td.value.tier-good {
   margin-top: 0.85rem;
   background: none;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 4px;
   padding: 0.35rem 0.7rem;
   font-size: 0.82rem;
   font-weight: 600;
@@ -818,7 +841,7 @@ td.value.tier-good {
 .player-header button {
   background: none;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 4px;
   padding: 0.35rem 0.7rem;
   font-size: 0.85rem;
   color: var(--muted);
@@ -834,14 +857,19 @@ td.value.tier-good {
   margin-top: 2rem;
   background: white;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-top: 3px solid var(--accent);
+  border-radius: 4px;
   padding: 0.25rem 1.25rem;
 }
 
 .methodology summary {
   cursor: pointer;
   padding: 0.85rem 0;
-  font-weight: 600;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
   color: var(--accent);
 }
 
@@ -861,16 +889,322 @@ td.value.tier-good {
 }
 
 footer {
-  max-width: 900px;
-  margin: 0 auto;
-  padding: 1.5rem;
+  max-width: var(--page-w);
+  margin: 1.5rem auto 0;
+  padding: 1.1rem 1.5rem 1.6rem;
+  border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 0.85rem;
-  text-align: center;
+  font-size: 0.8rem;
+  text-align: left;
 }
 
 @media (max-width: 600px) {
   th, td { padding: 0.5rem; font-size: 0.85rem; }
-  .page-header h1 { font-size: 1.5rem; }
+  .page-header h1 { font-size: 2.1rem; }
   .detail-stats dl { grid-template-columns: auto auto; }
 }
+
+/* Movement chart: earlier-season overlay ("Compare seasons") */
+.history-controls {
+  margin-top: 0.6rem;
+}
+
+.history-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.history-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin-right: 0.15rem;
+}
+
+.history-chip {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.18rem 0.6rem;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.history-chip[aria-pressed="true"] {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.history-chip-action {
+  border-style: dashed;
+}
+
+.history-chip:hover {
+  border-color: var(--accent);
+}
+
+.history-table {
+  width: 100%;
+  margin-top: 0.6rem;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.history-table th,
+.history-table td {
+  padding: 0.2rem 0.35rem;
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+}
+
+.history-table th:first-child,
+.history-table td:first-child {
+  text-align: left;
+}
+
+.history-table th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.history-table .history-now td {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+/* ======================================================================
+   Score bars (shared by the leaderboard and the pitcher card)
+   80-135 scale, tick = league average (100).
+   ====================================================================== */
+.pc-score {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  display: inline-block;
+  min-width: 2.3ch;
+  text-align: right;
+  vertical-align: middle;
+}
+
+.pc-bar {
+  position: relative;
+  display: inline-block;
+  vertical-align: middle;
+  width: 96px;
+  height: 8px;
+  margin-left: 0.55rem;
+  background: #e8ece9;
+  border-radius: 2px;
+}
+
+.pc-bar i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--accent-strong);
+  border-radius: 2px;
+}
+
+.pc-bar b {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+}
+
+/* ======================================================================
+   Pitcher card (pitcher search page)
+   ====================================================================== */
+.pitcher-card[hidden] { display: none; }
+
+.pitcher-card {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.pc-hero {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1.5rem;
+  padding: 1.1rem 1.5rem 1.2rem;
+  background: var(--accent);
+  color: #fff;
+  border-bottom: 5px solid var(--accent-strong);
+}
+
+.pc-hero-right { text-align: right; flex: 0 0 auto; }
+
+.pc-eyebrow {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--accent-soft);
+}
+
+.pc-name {
+  margin: 0.2rem 0 0.1rem;
+  font-family: var(--font-display);
+  font-size: 3.1rem;
+  font-weight: 700;
+  line-height: 1;
+  text-transform: uppercase;
+  letter-spacing: 0.005em;
+}
+
+.pc-big {
+  font-family: var(--font-display);
+  font-size: 4.4rem;
+  font-weight: 700;
+  line-height: 0.95;
+}
+
+.pc-sub {
+  margin: 0.3rem 0 0;
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.pc-back {
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0 0 0.6rem;
+  font: inherit;
+  font-size: 0.82rem;
+  color: var(--accent-soft);
+  cursor: pointer;
+}
+.pc-back:hover { color: #fff; text-decoration: underline; }
+
+.pc-body { padding: 1.25rem 1.5rem 1rem; }
+
+/* Chart gets the wider share; the season table sits beside it. */
+.pc-lower {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 1.75rem;
+  margin-top: 1.5rem;
+  align-items: start;
+}
+
+.pc-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin: 0 0 0.5rem;
+  padding-bottom: 0.3rem;
+  border-bottom: 2px solid var(--accent);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.pc-section-head em { font-style: normal; letter-spacing: 0.02em; text-transform: none; font-weight: 400; }
+
+.pc-table th, .pc-table td,
+.pc-history th, .pc-history td { padding: 0.45rem 0.4rem; font-size: 0.85rem; white-space: nowrap; }
+.pc-table th, .pc-history th { font-size: 0.66rem; letter-spacing: 0.08em; }
+.pc-table td { font-variant-numeric: tabular-nums; }
+.pc-table .pc-pitch { font-weight: 600; }
+.pc-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 0.45rem; }
+.pc-score-cell { white-space: nowrap; }
+.pc-table .pc-bar { width: 120px; }
+.pc-table th:first-child, .pc-table td:first-child { padding-left: 0.6rem; }
+.pc-row { cursor: pointer; }
+.pc-row:hover, .pc-row:focus-visible { background: var(--panel); outline: none; }
+.pc-row.is-focus { background: var(--accent-bg); }
+
+.pc-history { table-layout: auto; }
+.pc-history th, .pc-history td { text-align: right; padding-left: 0.25rem; padding-right: 0.25rem; }
+.pc-history th:first-child, .pc-history td:first-child { text-align: left; }
+.pc-history td { font-variant-numeric: tabular-nums; }
+.pc-history tr.is-now td { font-weight: 600; background: var(--accent-bg); }
+
+.pc-callouts { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-top: 1rem; }
+.pc-callouts:empty { display: none; }
+.pc-callout {
+  background: var(--panel);
+  border-left: 4px solid var(--pc, var(--accent));
+  border-radius: 3px;
+  padding: 0.55rem 0.7rem;
+}
+.pc-callout-label { font-size: 0.66rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.pc-callout-main { font-family: var(--font-display); font-size: 1.2rem; font-weight: 700; line-height: 1.15; margin-top: 0.1rem; }
+.pc-callout-sub { font-size: 0.74rem; color: var(--muted); }
+
+.pc-note { margin: 0.6rem 0 0; font-size: 0.74rem; color: var(--muted); line-height: 1.45; }
+
+.pc-chart { width: 100%; height: auto; display: block; }
+.pc-grid { stroke: #e7ebe8; stroke-width: 1; }
+.pc-axis { stroke: #aab3ac; stroke-width: 1.4; }
+.pc-tick { font-size: 10px; fill: var(--muted); }
+.pc-axis-cap { font-size: 10.5px; fill: var(--muted); font-weight: 500; letter-spacing: 0.04em; }
+.pc-label { font-size: 12.5px; font-weight: 600; fill: var(--ink); paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+.pc-year { font-size: 10px; font-weight: 600; fill: var(--muted); paint-order: stroke; stroke: #fff; stroke-width: 2.5px; }
+.pc-link { stroke-width: 1.5; stroke-dasharray: 2 3; opacity: 0.8; }
+.pc-trail { stroke-width: 1.6; stroke-dasharray: 5 4; opacity: 0.55; }
+
+.pc-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-top: 0.55rem; }
+.pc-chips-label { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin-right: 0.2rem; }
+.pc-chip {
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.22rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--muted);
+  cursor: pointer;
+}
+.pc-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pc-pitch-chip[aria-pressed="true"] { background: var(--pc); border-color: var(--pc); }
+.pc-chip-action { border-style: dashed; }
+.pc-chip:hover { border-color: var(--accent-strong); }
+
+.pc-foot {
+  padding: 0.7rem 1.5rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+@media (max-width: 760px) {
+  .pc-lower { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .pc-hero { flex-direction: column; align-items: flex-start; }
+  .pc-hero-right { text-align: left; }
+  .pc-name { font-size: 2.3rem; }
+  .pc-big { font-size: 3.2rem; }
+  .pc-body { padding: 1rem; }
+  .pc-callouts { grid-template-columns: 1fr; }
+  .pc-table th, .pc-table td, .pc-history th, .pc-history td { padding: 0.4rem 0.22rem; font-size: 0.74rem; }
+  .pc-table th, .pc-history th { font-size: 0.58rem; letter-spacing: 0.04em; white-space: normal; line-height: 1.15; vertical-align: bottom; }
+  .pc-table td, .pc-history td { white-space: nowrap; }
+  .pc-table th:first-child, .pc-table td:first-child { padding-left: 0.3rem; }
+  .pc-dot { width: 8px; height: 8px; margin-right: 0.3rem; }
+  .pc-table .pc-score { font-size: 1.05rem; min-width: 2.1ch; }
+  .pc-table .pc-bar { width: 30px; margin-left: 0.3rem; }
+  .pc-table .pc-vert-unit, .pc-table .pc-horiz-unit { display: none; }
+}
+
+.leaderboard-footer[hidden] { display: none; }
+.table-scroll[hidden], .table-toolbar[hidden] { display: none; }
