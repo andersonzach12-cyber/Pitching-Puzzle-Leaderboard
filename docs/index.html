@@ -1,3 +1,6 @@
+
+Index
+ · HTML
 <!doctype html>
 <html lang="en">
 <head>
@@ -5,7 +8,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>uScore+ Leaderboard</title>
   <meta name="description" content="Pitch-by-pitch uniqueness leaderboard for MLB pitchers." />
-  <link rel="stylesheet" href="style.css?v=8" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css?v=10" />
 </head>
 <body>
   <header class="page-header">
@@ -20,23 +26,23 @@
       <input id="home-search" type="search" placeholder="Search a pitcher..." aria-label="Search a pitcher" autocomplete="off" />
       <div id="home-suggestions" class="suggestions" hidden></div>
     </div>
-
+ 
     <h1>uScore+ Leaderboard</h1>
     <p class="subtitle">Real-time ratings of pitch characteristics and their uniqueness relative to the rest of the league.</p>
     <p class="updated-at" id="updated-at">Loading...</p>
   </header>
-
+ 
   <main class="home-page">
     <div class="home-toolbar">
       <a class="home-full-leaderboard" href="leaderboard.html">Search a pitcher / see a full leaderboard &rarr;</a>
     </div>
-
+ 
     <div id="status" class="status" role="status"></div>
-
+ 
     <div id="movers-row" class="movers-row"></div>
-
+ 
     <div id="pitch-grid" class="pitch-grid"></div>
-
+ 
     <details class="methodology">
       <summary>How uScore+ works</summary>
       <div class="methodology-body">
@@ -53,13 +59,14 @@
       </div>
     </details>
   </main>
-
+ 
   <footer>
     <p>Data refreshes daily from Baseball Savant. uScore+ measures how far each pitch deviates from league norms for that pitch type.</p>
   </footer>
-
+ 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
   <script src="config.js"></script>
   <script src="home.js?v=11"></script>
 </body>
 </html>
+ 
