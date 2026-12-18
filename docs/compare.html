@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=15" />
+  <link rel="stylesheet" href="style.css?v=16" />
 </head>
 <body>
   <header class="page-header">
@@ -17,16 +17,37 @@
   </header>
 
   <main>
-    <div class="coming-soon">
-      <h2>Coming soon</h2>
-      <p>This tab is being built. In the meantime, <a href="leaderboard.html">search a pitcher or browse a pitch leaderboard</a>.</p>
-    </div>
+    <section class="cmp-pickers" id="cmp-pickers" aria-label="Choose two pitchers"></section>
+
+    <p class="cmp-msg" id="cmp-msg" hidden></p>
+
+    <section class="cmp-chart-card" id="cmp-chart-card" hidden>
+      <div class="cmp-toolbar">
+        <label class="dv-check"><input type="checkbox" id="cmp-arm" /> Arm action</label>
+        <label class="dv-check"><input type="checkbox" id="cmp-cloud" checked /> League cloud</label>
+        <span id="cmp-types" class="cmp-types"></span>
+      </div>
+      <div class="cmp-chart-wrap" id="cmp-chart"></div>
+      <div class="cmp-legend" id="cmp-legend"></div>
+      <p class="cmp-note" id="cmp-chart-note">Every pitch is the same size, whatever its usage. The faint cloud is every league pitch of the same types that season, and each white ring marks the league average for that pitch.</p>
+    </section>
+
+    <section class="cmp-tables" id="cmp-tables" hidden>
+      <h2 class="pc-section-head">Delivery &amp; arsenal</h2>
+      <div class="table-scroll"><table class="pc-table cmp-table" id="cmp-summary"></table></div>
+      <h2 class="pc-section-head">Pitch-by-pitch metrics</h2>
+      <div class="table-scroll"><table class="pc-table cmp-table" id="cmp-metrics"></table></div>
+      <p class="cmp-note">&Delta; rows show the second pitcher minus the first. Horizontal break is positive toward the arm side for both hands. Active spin is only on file for the current season.</p>
+    </section>
   </main>
 
   <footer>
     <p>Data refreshes daily from Baseball Savant. uScore+ measures how far each pitch deviates from league norms for that pitch type.</p>
   </footer>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="config.js"></script>
   <script src="nav.js?v=2"></script>
+  <script src="compare.js?v=1"></script>
 </body>
 </html>
