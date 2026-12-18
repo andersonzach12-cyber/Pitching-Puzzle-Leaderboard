@@ -1406,3 +1406,5 @@ body:has(main.dv-page) { --page-w: 1200px; }
   text-decoration: none;
 }
 .pc-link-btn:hover { background: rgba(255, 255, 255, 0.16); }
+
+.dv-tip-sep { border: 0; border-top: 1px solid var(--line); margin: 0.4rem 0; }
