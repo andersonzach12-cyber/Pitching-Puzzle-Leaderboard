@@ -1327,3 +1327,82 @@ footer {
 .detail-chart .pc-section-head { margin-top: 0.9rem; }
 
 .build-stamp { margin: 0.5rem 0 0; font-size: 0.68rem; color: #9aa39c; }
+
+/* ======================================================================
+   Delivery visualizer
+   ====================================================================== */
+body:has(main.dv-page) { --page-w: 1200px; }
+
+.dv-layout { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+
+.dv-panel { border: 1px solid var(--line); border-top: 3px solid var(--accent); border-radius: 4px; padding: 0.4rem 1rem 1rem; background: #fff; }
+.dv-block { padding: 0.8rem 0; border-bottom: 1px solid var(--line); }
+.dv-block:last-child { border-bottom: none; }
+.dv-label { display: block; margin-bottom: 0.45rem; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+
+.dv-search-wrap { position: relative; }
+.dv-search-wrap input { width: 100%; padding: 0.5rem 0.65rem; border: 1px solid var(--line); border-radius: 4px; font: inherit; font-size: 0.9rem; }
+.dv-suggest { position: absolute; z-index: 20; left: 0; right: 0; top: 100%; background: #fff; border: 1px solid var(--line); border-radius: 0 0 4px 4px; box-shadow: 0 8px 20px rgba(0,0,0,.12); max-height: 280px; overflow: auto; }
+.dv-suggest button { display: flex; justify-content: space-between; gap: 0.5rem; width: 100%; text-align: left; padding: 0.45rem 0.65rem; border: none; background: none; font: inherit; font-size: 0.88rem; cursor: pointer; }
+.dv-suggest button:hover { background: var(--accent-bg); }
+.dv-suggest em { font-style: normal; color: var(--muted); font-size: 0.76rem; }
+.dv-none { padding: 0.5rem 0.65rem; color: var(--muted); font-size: 0.85rem; }
+
+.dv-selected { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; gap: 0.35rem; }
+.dv-selected li { display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.5rem; background: var(--panel); border-radius: 4px; font-size: 0.88rem; }
+.dv-selected li.dv-empty { background: none; color: var(--muted); padding-left: 0; }
+.dv-sel-name { flex: 1; font-weight: 600; line-height: 1.2; }
+.dv-sel-name em { display: block; font-style: normal; font-weight: 400; font-size: 0.72rem; color: var(--muted); }
+.dv-x { border: none; background: none; font-size: 1.2rem; line-height: 1; color: var(--muted); cursor: pointer; padding: 0 0.2rem; }
+.dv-x:hover { color: var(--ink); }
+.dv-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 0.4rem; flex: 0 0 auto; }
+.dv-selected .dv-swatch { margin-right: 0; }
+
+.dv-check { display: flex; align-items: center; gap: 0.5rem; font-size: 0.88rem; padding: 0.18rem 0; cursor: pointer; }
+.dv-sub { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 0.5rem; font-size: 0.85rem; }
+.dv-sub select { font: inherit; font-size: 0.85rem; padding: 0.25rem 0.4rem; border: 1px solid var(--line); border-radius: 4px; max-width: 150px; }
+.dv-sub.is-off { opacity: 0.45; pointer-events: none; }
+#dv-seasons .pc-chip:disabled { opacity: 0.35; cursor: not-allowed; }
+#dv-seasons { margin-top: 0; }
+
+.dv-canvas-wrap { position: relative; height: 600px; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: #f7f9f7; }
+#dv-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.dv-labels-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.dv-dot-label { position: absolute; left: 0; top: 0; font-size: 12px; font-weight: 700; paint-order: stroke; -webkit-text-stroke: 3px #f7f9f7; white-space: nowrap; will-change: transform; }
+.dv-dot-label.is-hot { font-size: 14px; z-index: 3; }
+.dv-views { position: absolute; top: 0.6rem; left: 0.6rem; display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.dv-views button { font: inherit; font-size: 0.74rem; padding: 0.28rem 0.6rem; border: 1px solid var(--line); border-radius: 999px; background: rgba(255,255,255,.92); color: var(--muted); cursor: pointer; }
+.dv-views button.is-on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.dv-legend { position: absolute; left: 0.6rem; bottom: 0.6rem; right: 0.6rem; display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; font-size: 0.76rem; color: var(--ink); pointer-events: none; }
+.dv-legend span { display: inline-flex; align-items: center; gap: 0.35rem; background: rgba(255,255,255,.8); padding: 0.1rem 0.4rem; border-radius: 3px; }
+.dv-legend i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.dv-legend-cloud i { background: #7e9a87; opacity: 0.7; }
+.dv-tip { position: absolute; z-index: 5; width: 220px; padding: 0.5rem 0.65rem; background: #fff; border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 6px 18px rgba(0,0,0,.18); font-size: 0.78rem; line-height: 1.5; pointer-events: none; }
+.dv-tip-n { color: var(--muted); }
+.dv-msg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 0.7rem 1rem; background: #fff; border: 1px solid var(--line); border-radius: 4px; font-size: 0.9rem; text-align: center; max-width: 80%; }
+
+.dv-tbl { width: 100%; margin-top: 0.5rem; }
+.dv-tbl th, .dv-tbl td { padding: 0.4rem 0.5rem; font-size: 0.84rem; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dv-tbl th:first-child, .dv-tbl td:first-child { text-align: left; }
+.dv-tbl tr[data-key].is-hot td { background: #fff4c9; }
+
+@media (max-width: 860px) {
+  .dv-layout { grid-template-columns: minmax(0, 1fr); }
+  .dv-canvas-wrap { height: 440px; }
+  .dv-stage { overflow-x: auto; order: -1; }
+}
+
+/* Split mode packs many dots together, so labels only appear on hover there. */
+.dv-canvas-wrap.is-split .dv-dot-label:not(.is-hot) { display: none !important; }
+
+.pc-link-btn {
+  display: inline-block;
+  margin-top: 0.6rem;
+  padding: 0.28rem 0.7rem;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 999px;
+  font-size: 0.78rem;
+  color: #fff;
+  text-decoration: none;
+}
+.pc-link-btn:hover { background: rgba(255, 255, 255, 0.16); }
