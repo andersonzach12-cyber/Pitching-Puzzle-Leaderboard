@@ -392,12 +392,12 @@ function renderWatchBox(rows) {
 let searchDebounceTimer = null;
 
 async function searchPitchers(query) {
-  const { data, error } = await client
-    .from("pitchers")
-    .select("player_id, pitcher_name")
-    .ilike("pitcher_name", `%${query}%`)
-    .order("pitcher_name")
-    .limit(8);
+  // Match every word typed, in any order, so "Paul Skenes" finds the stored "Skenes, Paul".
+  const tokens = query.replace(/,/g, " ").split(/\s+/).filter(Boolean)
+    .map((t) => t.replace(/[%_\\]/g, "\\$&"));
+  let q = client.from("pitchers").select("player_id, pitcher_name");
+  tokens.forEach((t) => { q = q.ilike("pitcher_name", `%${t}%`); });
+  const { data, error } = await q.order("pitcher_name").limit(8);
   if (error) throw error;
   // The DB stores "Last, First" (straight from Baseball Savant); the search
   // itself and the alphabetical .order() above stay on that raw form (so
