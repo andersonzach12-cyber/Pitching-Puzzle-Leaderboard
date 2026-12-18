@@ -40,6 +40,7 @@ const state = {
   cloudHand: "all",
   avatarId: "auto",        // "auto" = first pitcher, "none", or a player id
   hot: null,               // key of the dot being hovered
+  hotKeys: new Set(),      // every dot currently highlighted (one, or a whole season)
   points: [],              // dots currently drawn
 };
 window.dvState = state;
@@ -526,7 +527,7 @@ function drawAvatar() {
 
 function applyHot() {
   dotMeshes.forEach((m) => {
-    const hot = m.userData.key === state.hot;
+    const hot = state.hotKeys.has(m.userData.key);
     m.scale.setScalar(hot ? 1.9 : 1);
     m.material.depthTest = !hot;
     m.material.opacity = hot ? 1 : m.userData.baseOpacity;
@@ -534,15 +535,35 @@ function applyHot() {
     m.renderOrder = hot ? 20 : 5;
     m.material.needsUpdate = true;
   });
-  labelLayer.querySelectorAll(".dv-dot-label").forEach((el) => el.classList.toggle("is-hot", el.dataset.key === state.hot));
-  document.querySelectorAll("#dv-table tr[data-key]").forEach((tr) => tr.classList.toggle("is-hot", tr.dataset.key === state.hot));
+  labelLayer.querySelectorAll(".dv-dot-label").forEach((el) => el.classList.toggle("is-hot", state.hotKeys.has(el.dataset.key)));
+  document.querySelectorAll("#dv-table tr[data-key]").forEach((tr) => tr.classList.toggle("is-hot", state.hotKeys.has(tr.dataset.key)));
   requestRender();
 }
 function setHot(key) {
-  if (state.hot === key) return;
+  if (state.hot === key && state.hotKeys.size === (key ? 1 : 0)) return;
   state.hot = key;
+  state.hotKeys = new Set(key ? [key] : []);
   applyHot();
 }
+
+// Hovering a season chip highlights that season's release for every selected pitcher and
+// shows their delivery numbers for it.
+function hoverSeason(yr) {
+  const keys = state.points.filter((p) => p.season === yr).map((p) => p.key);
+  const rows = state.selected.map((sel) => {
+    const p = state.data.pitchers[sel.id], a = p && p.s[String(yr)];
+    return a && a.x != null ? { key: `${sel.id}-${yr}`, name: p.n, hand: p.h, season: yr, pitch: null, x: a.x, z: a.z, e: a.e, a: a.a, n: a.p, color: sel.color } : null;
+  }).filter(Boolean);
+  state.hot = keys[0] || null;
+  state.hotKeys = new Set(keys);
+  applyHot();
+  if (!rows.length) { tip.hidden = true; return; }
+  tip.innerHTML = rows.map(tipHtml).join('<hr class="dv-tip-sep">');
+  tip.style.left = "12px";
+  tip.style.top = "52px";
+  tip.hidden = false;
+}
+function unhoverSeason() { tip.hidden = true; setHot(null); }
 
 const tip = $("dv-tip");
 const ray = new THREE.Raycaster();
@@ -616,6 +637,11 @@ function renderSeasonChips() {
     `<button type="button" class="pc-chip pc-chip-action" data-action="recent">Last 3</button>` +
     `<button type="button" class="pc-chip pc-chip-action" data-action="all">All</button>` +
     `<button type="button" class="pc-chip pc-chip-action" data-action="none">None</button>`;
+  wrapEl.querySelectorAll(".pc-chip[data-season]").forEach((b) => {
+    const y = Number(b.dataset.season);
+    ["mouseenter", "focus"].forEach((ev) => b.addEventListener(ev, () => hoverSeason(y)));
+    ["mouseleave", "blur"].forEach((ev) => b.addEventListener(ev, unhoverSeason));
+  });
   wrapEl.querySelectorAll(".pc-chip").forEach((b) => b.addEventListener("click", () => {
     if (b.dataset.season) {
       const y = Number(b.dataset.season);
@@ -628,6 +654,7 @@ function renderSeasonChips() {
       state.seasons = new Set([...have].sort((a, b) => a - b).slice(-3));
     }
     refresh();
+    if (b.dataset.season) hoverSeason(Number(b.dataset.season));   // the chip is rebuilt under the cursor
   }));
 }
 
