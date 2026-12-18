@@ -7,26 +7,87 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=12" />
+  <link rel="stylesheet" href="style.css?v=14" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
 </head>
 <body>
   <header class="page-header">
     <p class="home-link"><a href="index.html">&larr; Home</a></p>
     <h1>Delivery Visualizer</h1>
-    <p class="subtitle">A 3-D view of where each pitcher releases the ball, with league, selected-pitcher and past-season overlays.</p>
+    <p class="subtitle">Where each pitcher lets go of the ball. Every dot is a pitcher's average release point for a season, in 3-D, from the catcher's view of the field. Overlay seasons and pitchers to compare.</p>
   </header>
 
-  <main>
-    <div class="coming-soon">
-      <h2>Coming soon</h2>
-      <p>This tab is being built. In the meantime, <a href="leaderboard.html">search a pitcher or browse a pitch leaderboard</a>.</p>
+  <main class="dv-page">
+    <div class="dv-layout">
+      <aside class="dv-panel" aria-label="Controls">
+        <div class="dv-block">
+          <label class="dv-label" for="dv-search">Add a pitcher</label>
+          <div class="dv-search-wrap">
+            <input id="dv-search" type="search" autocomplete="off" placeholder="Search a pitcher..." />
+            <div id="dv-suggest" class="dv-suggest" hidden></div>
+          </div>
+          <ul id="dv-selected" class="dv-selected"></ul>
+        </div>
+
+        <div class="dv-block">
+          <span class="dv-label">Seasons</span>
+          <div id="dv-seasons" class="pc-chips"></div>
+        </div>
+
+        <div class="dv-block">
+          <span class="dv-label">Show</span>
+          <label class="dv-check"><input type="checkbox" id="dv-split" /> Split by pitch type</label>
+          <label class="dv-check"><input type="checkbox" id="dv-connect" checked /> Connect a pitcher's seasons</label>
+          <label class="dv-check"><input type="checkbox" id="dv-labels" checked /> Year labels</label>
+          <label class="dv-check"><input type="checkbox" id="dv-zone" checked /> Strike zone</label>
+          <label class="dv-check"><input type="checkbox" id="dv-cloud" checked /> League cloud</label>
+          <div class="dv-sub" id="dv-cloud-opts">
+            <label for="dv-hand">Cloud shows</label>
+            <select id="dv-hand">
+              <option value="all">All pitchers</option>
+              <option value="R">Right-handers</option>
+              <option value="L">Left-handers</option>
+            </select>
+          </div>
+          <div class="dv-sub">
+            <label for="dv-avatar">Avatar</label>
+            <select id="dv-avatar"></select>
+          </div>
+        </div>
+      </aside>
+
+      <section class="dv-stage">
+        <div class="dv-canvas-wrap" id="dv-wrap">
+          <canvas id="dv-canvas" aria-label="3-D view of release points"></canvas>
+          <div id="dv-labels-layer" class="dv-labels-layer"></div>
+          <div id="dv-tip" class="dv-tip" hidden></div>
+          <div class="dv-views" role="group" aria-label="Camera view">
+            <button type="button" data-view="catcher" class="is-on">Catcher view</button>
+            <button type="button" data-view="side">Side view</button>
+            <button type="button" data-view="top">Top view</button>
+            <button type="button" data-view="behind">Behind pitcher</button>
+          </div>
+          <div id="dv-legend" class="dv-legend"></div>
+          <div id="dv-msg" class="dv-msg" hidden></div>
+        </div>
+        <p class="pc-note">Drag to rotate, scroll or pinch to zoom, right-drag to pan. Heights are measured from the ground, so the mound adds about 10 inches under the pitcher. The silhouette is a stylised figure posed so his throwing hand reaches the average release point; it is not a measurement of his body.</p>
+        <div id="dv-table"></div>
+      </section>
     </div>
   </main>
 
   <footer>
-    <p>Data refreshes daily from Baseball Savant. uScore+ measures how far each pitch deviates from league norms for that pitch type.</p>
+    <p>Release points come from Baseball Savant's pitch-arsenal leaderboards, averaged by pitch count. Arm angle isn't tracked before 2020. Handedness is read from which side of the rubber a pitcher releases from.</p>
   </footer>
 
   <script src="nav.js?v=2"></script>
+  <script type="module" src="delivery.js?v=2"></script>
 </body>
 </html>
