@@ -436,67 +436,88 @@ function drawAvatar() {
 
   const mat = AVATAR_MAT();
   const side = p.h === "R" ? -1 : 1;                       // toward the throwing-arm side
-  const ang = THREE.MathUtils.degToRad(s.a != null ? s.a : 38);
+  const angDeg = s.a != null ? THREE.MathUtils.clamp(s.a, 0, 75) : 40;
+  const ang = THREE.MathUtils.degToRad(angDeg);
   const release = world(s.x, s.z, s.e);
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
-  // Throwing arm: shoulder -> elbow -> hand, hand on the release point.
-  const armDir = new THREE.Vector3(side * Math.cos(ang), Math.sin(ang), 0.38).normalize();
-  const ARM = 2.6;
+  // Torso orientation comes from the arm slot, not from the release height. Every pitcher
+  // leans toward the plate a little; lower slots also tip the trunk away from the throwing arm.
+  const low = 1 - angDeg / 70;                              // 0 = over the top, 1 = sidearm
+  const fwd = THREE.MathUtils.degToRad(22 + 8 * low);      // forward lean from vertical
+  const tilt = THREE.MathUtils.degToRad(5 + 27 * Math.max(0, low)); // lean toward the glove side
+  const up = V(-side * Math.sin(tilt), Math.cos(tilt) * Math.cos(fwd), Math.cos(tilt) * Math.sin(fwd)).normalize();
+  const across = V(side, 0, 0);
+  across.addScaledVector(up, -across.dot(up)).normalize();  // shoulder line, throwing side first
+
+  // Throwing arm reaches the release point at near full extension.
+  const ARM = 2.35, HALF_SHOULDER = 0.66, TORSO = 1.8;
+  const armDir = V(side * Math.cos(ang), Math.sin(ang), 0.3).normalize();
   const shoulder = release.clone().addScaledVector(armDir, -ARM);
-  const elbow = shoulder.clone().addScaledVector(armDir, ARM * 0.46).add(new THREE.Vector3(side * 0.1, -0.28, -0.1));
+  const mid = shoulder.clone().addScaledVector(across, -HALF_SHOULDER);
+  const shoulder2 = mid.clone().addScaledVector(across, -HALF_SHOULDER);
+  const pelvis = mid.clone().addScaledVector(up, -TORSO);
+
+  const elbow = shoulder.clone().addScaledVector(armDir, ARM * 0.48).add(V(side * 0.05, -0.22, -0.14));
   limb(avatarGroup, shoulder, elbow, 0.2, 0.17, mat);
   limb(avatarGroup, elbow, release.clone().addScaledVector(armDir, -0.1), 0.17, 0.12, mat);
+  limb(avatarGroup, shoulder, shoulder2, 0.26, 0.26, mat);
 
-  // Shoulders, neck, head
-  const shoulder2 = shoulder.clone().add(new THREE.Vector3(-side * 1.4, -0.5 * Math.sin(ang) - 0.05, 0.12));
-  const mid = shoulder.clone().add(shoulder2).multiplyScalar(0.5);
-  limb(avatarGroup, shoulder, shoulder2, 0.25, 0.25, mat);
-  const head = mid.clone().add(new THREE.Vector3(side * 0.05, 0.78, 0.3));
+  // Torso: a tapered column from the pelvis to the shoulder line, with a chest volume.
+  limb(avatarGroup, mid.clone().addScaledVector(up, -0.15), pelvis, 0.5, 0.4, mat);
+  const chest = new THREE.Mesh(new THREE.SphereGeometry(0.56, 16, 12), mat);
+  chest.scale.set(1.0, 1.0, 0.7);
+  chest.position.copy(mid).addScaledVector(up, -0.55);
+  avatarGroup.add(chest);
+
+  // Neck and head: the head stays up and looks at the plate whatever the trunk does.
+  const headDir = up.clone().multiplyScalar(0.45).add(V(0, 0.55, 0)).normalize();
+  const neckTop = mid.clone().addScaledVector(headDir, 0.4);
+  limb(avatarGroup, mid, neckTop, 0.17, 0.15, mat);
+  const head = mid.clone().addScaledVector(headDir, 0.82).add(V(0, 0, 0.12));
   const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.4, 18, 14), mat);
   headMesh.position.copy(head);
   avatarGroup.add(headMesh);
   const cap = new THREE.Mesh(new THREE.SphereGeometry(0.43, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), mat);
-  cap.position.copy(head).add(new THREE.Vector3(0, 0.05, 0));
+  cap.position.copy(head).add(V(0, 0.05, 0.02));
   avatarGroup.add(cap);
-  limb(avatarGroup, mid, mid.clone().add(new THREE.Vector3(0, 0.45, 0.15)), 0.17, 0.15, mat);
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 0.05, 14), mat);
+  brim.position.copy(head).add(V(0, 0.1, 0.4));
+  brim.rotation.x = Math.PI / 2 - 0.15;
+  brim.scale.set(1, 1, 0.55);
+  avatarGroup.add(brim);
 
-  // Torso: leans forward (toward the plate is +Z, so the hips sit behind the shoulders), never so
-  // low that the legs would have to fold.
-  const TORSO = 1.95, MIN_HIP = MOUND_TOP + 2.55;
-  const lean = Math.acos(THREE.MathUtils.clamp((mid.y - MIN_HIP) / TORSO, 0.35, 1));
-  const hip = mid.clone().add(new THREE.Vector3(side * Math.sin(lean) * 0.35, -Math.cos(lean) * TORSO, -Math.sin(lean) * TORSO * 0.9));
-  limb(avatarGroup, mid, hip, 0.5, 0.42, mat);
-  const chest = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 12), mat);
-  chest.scale.set(1.05, 1.0, 0.7);
-  chest.position.copy(mid.clone().lerp(hip, 0.25));
-  avatarGroup.add(chest);
-
-  // Legs: the glove-side leg strides toward the plate, the other drives off the rubber.
-  const hipFront = hip.clone().add(new THREE.Vector3(-side * 0.38, 0, 0.0));
-  const hipBack = hip.clone().add(new THREE.Vector3(side * 0.38, 0, 0.0));
-  const legLen = hip.y - MOUND_TOP;
-  const reach = Math.sqrt(Math.max(0.5, 3.7 * 3.7 - legLen * legLen));
-  const footFront = new THREE.Vector3(hipFront.x - side * 0.15, MOUND_TOP + 0.1, hip.z + reach * 0.95);
-  const kneeFront = hipFront.clone().lerp(footFront, 0.52).add(new THREE.Vector3(0, 0.12, 0.35));
-  limb(avatarGroup, hipFront, kneeFront, 0.3, 0.22, mat);
-  limb(avatarGroup, kneeFront, footFront, 0.22, 0.17, mat);
-  const toeFront = footFront.clone().add(new THREE.Vector3(0, -0.05, 0.45));
-  limb(avatarGroup, footFront, toeFront, 0.16, 0.12, mat);
-
-  const footBack = new THREE.Vector3(hipBack.x + side * 0.25, MOUND_TOP + 0.12, hip.z - reach * 0.8);
-  const kneeBack = hipBack.clone().lerp(footBack, 0.5).add(new THREE.Vector3(0, 0.22, 0.1));
-  limb(avatarGroup, hipBack, kneeBack, 0.3, 0.22, mat);
-  limb(avatarGroup, kneeBack, footBack, 0.22, 0.17, mat);
-  limb(avatarGroup, footBack, footBack.clone().add(new THREE.Vector3(0, -0.04, 0.4)), 0.16, 0.12, mat);
-
-  // Glove arm, out in front
-  const gloveHand = shoulder2.clone().add(new THREE.Vector3(-side * 0.25, -0.55, 1.55));
-  const gElbow = shoulder2.clone().lerp(gloveHand, 0.5).add(new THREE.Vector3(-side * 0.1, -0.35, 0));
+  // Glove arm: folded in front of the chest, the way it sits at release.
+  const gloveHand = mid.clone().addScaledVector(up, -1.0).add(V(-side * 0.1, 0, 0.8));
+  const gElbow = shoulder2.clone().lerp(gloveHand, 0.5).add(V(-side * 0.35, -0.3, 0.05));
   limb(avatarGroup, shoulder2, gElbow, 0.19, 0.16, mat);
   limb(avatarGroup, gElbow, gloveHand, 0.16, 0.12, mat);
-  const glove = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 10), mat);
+  const glove = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 10), mat);
   glove.position.copy(gloveHand);
   avatarGroup.add(glove);
+
+  // Legs: two-bone IK so knees bend naturally. The glove-side leg has landed and strides
+  // toward the plate; the other trails behind and drags off the mound.
+  const L1 = 1.9, L2 = 1.9;
+  function leg(hip, footTarget, hint) {
+    const d = footTarget.clone().sub(hip);
+    const dist = THREE.MathUtils.clamp(d.length(), 0.6, (L1 + L2) * 0.998);
+    const dn = d.normalize();
+    const foot = hip.clone().addScaledVector(dn, dist);
+    const aa = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist);
+    const hh = Math.sqrt(Math.max(0, L1 * L1 - aa * aa));
+    const perp = hint.clone().addScaledVector(dn, -hint.dot(dn)).normalize();
+    const knee = hip.clone().addScaledVector(dn, aa).addScaledVector(perp, hh);
+    limb(avatarGroup, hip, knee, 0.3, 0.22, mat);
+    limb(avatarGroup, knee, foot, 0.22, 0.16, mat);
+    limb(avatarGroup, foot, foot.clone().add(V(0, -0.06, 0.5)), 0.17, 0.12, mat);
+  }
+  const hipFront = pelvis.clone().add(V(-side * 0.34, 0, 0));
+  const hipBack = pelvis.clone().add(V(side * 0.34, 0, 0));
+  const hipH = pelvis.y - (MOUND_TOP + 0.12);
+  const reach = Math.sqrt(Math.max(0.6, 3.6 * 3.6 - hipH * hipH));
+  leg(hipFront, V(hipFront.x - side * 0.2, MOUND_TOP + 0.12, pelvis.z + reach), V(0, 0.25, 1));
+  leg(hipBack, V(hipBack.x + side * 0.12, MOUND_TOP + 0.5, pelvis.z - 2.9), V(0, -0.2, 1));
 }
 
 // --------------------------------------------------------------------------
