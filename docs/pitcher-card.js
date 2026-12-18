@@ -1,3 +1,4 @@
+window.USCORE_BUILD = Object.assign(window.USCORE_BUILD || {}, { card: true });
 // uScore+ pitcher card: the full-arsenal view shown when you search a pitcher.
 //
 // Layout (mirrors the shareable pitcher cards): a header band with the
