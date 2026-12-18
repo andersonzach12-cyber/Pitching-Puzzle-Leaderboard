@@ -1,3 +1,4 @@
+window.USCORE_BUILD = Object.assign(window.USCORE_BUILD || {}, { stamp: "2026-12-18b", app: true });
 //uScore+ leaderboard front end.
 //
 // Two views, both driven straight off Supabase (no build step, no pipeline
@@ -236,23 +237,62 @@ function tierClass(value, allValues) {
 // its own season's league, same as the live score.
 // --------------------------------------------------------------------------
 
+// Earlier seasons come from static files in the site: one bundled history.json
+// (every pitcher), with the per-pitcher history/<id>.json files as a fallback.
+let historyBundlePromise = null;
+function loadHistoryBundle() {
+  if (!historyBundlePromise) {
+    historyBundlePromise = fetch("history.json")
+      .then((resp) => (resp.ok ? resp.json() : null))
+      .catch(() => null);
+  }
+  return historyBundlePromise;
+}
+
 async function fetchPlayerHistory(playerId) {
   if (state.historyCache[playerId]) return state.historyCache[playerId];
-  let rows = [];
-  try {
-    const resp = await fetch(`history/${encodeURIComponent(playerId)}.json`);
-    if (resp.ok) {
-      const data = await resp.json();
-      rows = (data.rows || []).map((r) => ({
-        season: r.s, pitch_type: r.t, velo: r.v, ivb_in: r.i, horizontal_in: r.h,
-        spin_rpm: r.sp, usage_rate: r.u, display_score: r.sc,
-      }));
+  let raw = null;
+  const bundle = await loadHistoryBundle();
+  if (bundle) {
+    window.USCORE_BUILD.history = "bundle";
+    raw = bundle[String(playerId)] || [];
+  } else {
+    try {
+      const resp = await fetch(`history/${encodeURIComponent(playerId)}.json`);
+      if (resp.ok) {
+        window.USCORE_BUILD.history = window.USCORE_BUILD.history || "per-pitcher files";
+        raw = (await resp.json()).rows || [];
+      } else if (!window.USCORE_BUILD.history) {
+        window.USCORE_BUILD.history = "missing";
+      }
+    } catch (err) {
+      console.warn("history fetch failed for", playerId, err);
     }
-  } catch (err) {
-    console.warn("history fetch failed for", playerId, err);
   }
+  const rows = (raw || []).map((r) => ({
+    season: r.s, pitch_type: r.t, velo: r.v, ivb_in: r.i, horizontal_in: r.h,
+    spin_rpm: r.sp, usage_rate: r.u, display_score: r.sc,
+  }));
   state.historyCache[playerId] = rows;
+  updateBuildStamp();
   return rows;
+}
+
+// A small line in the footer showing which site files are live, so a stale or
+// missing file is obvious at a glance.
+function updateBuildStamp() {
+  const b = window.USCORE_BUILD || {};
+  let el = document.getElementById("build-stamp");
+  if (!el) {
+    const foot = document.querySelector("footer");
+    if (!foot) return;
+    el = document.createElement("p");
+    el.id = "build-stamp";
+    el.className = "build-stamp";
+    foot.appendChild(el);
+  }
+  const ok = (v) => (v ? "\u2713" : "\u2717 missing");
+  el.textContent = `Build ${b.stamp} \u00b7 app ${ok(b.app)} \u00b7 pitcher card ${ok(b.card)} \u00b7 tabs ${ok(b.nav)} \u00b7 history ${b.history ? "\u2713 " + b.history : "not loaded yet"}`;
 }
 
 // showProfileLink is only true when this panel is opened from the
@@ -374,7 +414,13 @@ function renderLeaderboard() {
       const td = document.createElement("td");
       td.colSpan = columns.length + 2;
       td.innerHTML = buildDetailPanel(r, state.rows, state.pitchType, { showProfileLink: true });
-      initHistoryControls(td, r, state.rows, state.pitchType);
+      try {
+        initHistoryControls(td, r, state.rows, state.pitchType);
+      } catch (err) {
+        console.error(err); // a stale pitcher-card.js must never take the table down with it
+        const slot = td.querySelector(".move-chart");
+        if (slot) slot.innerHTML = '<p class="chart-caption">Chart unavailable: pitcher-card.js is out of date.</p>';
+      }
       const profileBtn = td.querySelector(".view-profile-btn");
       if (profileBtn) {
         profileBtn.addEventListener("click", (e) => {
@@ -614,6 +660,14 @@ document.getElementById("pitch-select").addEventListener("change", (e) => {
 // --------------------------------------------------------------------------
 
 (async function init() {
+  // "Show all" lives in the top toolbar, next to "Show pitch metrics" (moved here
+  // so it holds even if an older leaderboard.html still has it at the bottom).
+  const lf = document.getElementById("leaderboard-footer");
+  const toolbar = document.querySelector(".table-toolbar");
+  const metricsBtn = document.getElementById("toggle-metrics-btn");
+  if (lf && toolbar && metricsBtn && !toolbar.contains(lf)) toolbar.insertBefore(lf, metricsBtn);
+  updateBuildStamp();
+
   const el = document.getElementById("updated-at");
   state.updatedPromise = fetchLastUpdated().then((iso) => {
     state.updatedIso = iso;
