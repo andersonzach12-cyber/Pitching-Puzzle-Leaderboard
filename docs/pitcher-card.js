@@ -38,7 +38,7 @@ async function fetchLeagueAll() {
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await client
       .from("pitch_metrics")
-      .select("id, player_id, pitch_type, quotient, display_score, usage_rate, velo, ivb_in, horizontal_in, spin_rpm")
+      .select("id, player_id, season, pitch_type, quotient, display_score, usage_rate, velo, ivb_in, horizontal_in, spin_rpm")
       .not("quotient", "is", null)
       .order("id", { ascending: true })
       .range(from, from + PAGE - 1);
@@ -47,6 +47,8 @@ async function fetchLeagueAll() {
     if (data.length < PAGE) break;
   }
   state.leagueAll = indexLeague(rows);
+  const seasons = rows.map((r) => r.season).filter((v) => v != null);
+  if (seasons.length) state.currentSeason = Math.max(...seasons);
   return state.leagueAll;
 }
 
@@ -81,6 +83,7 @@ function indexLeague(rows) {
     list.forEach((r) => { r.score = 100 + 10 * (r.quotient - m) / sd; });
     types[pt] = {
       n: list.length,
+      list,
       avg: {
         velo: meanOf(list.map((r) => r.velo)),
         ivb_in: meanOf(list.map((r) => r.ivb_in)),
@@ -227,20 +230,26 @@ function buildCallouts(model) {
     </div>`).join("")}</div>`;
 }
 
-// Everything the chart needs, computed in one place so the SVG code stays simple.
-function chartPoints(model, history) {
-  const hidden = state.card.hidden;
-  const seasons = state.card.seasons;
-  const current = model.pitches
-    .filter((p) => !hidden.has(p.pitch_type) && p.horizontal_in != null && p.ivb_in != null);
-  const past = history
-    .filter((h) => seasons.has(h.season) && !hidden.has(h.pitch_type) && h.horizontal_in != null && h.ivb_in != null
-      && model.pitches.some((p) => p.pitch_type === h.pitch_type));
-  return { current, past };
+// --------------------------------------------------------------------------
+// Movement profile chart (shared by the pitcher card and leaderboard rows)
+// --------------------------------------------------------------------------
+
+const DOT_R = 7;       // every current pitch is the same size, regardless of usage
+const PAST_DOT_R = 5.5;
+const RING_R = 6;
+
+function currentSeasonLabel() {
+  if (state.currentSeason) return state.currentSeason;
+  return state.updatedIso ? new Date(state.updatedIso).getFullYear() : "Now";
 }
 
-function buildCardChart(model, history) {
-  const { current, past } = chartPoints(model, history);
+// current: [{pitch_type, horizontal_in, ivb_in, velo, score, ring}]
+// past:    [{pitch_type, season, horizontal_in, ivb_in, velo, display_score}]
+// cloud:   optional [{horizontal_in, ivb_in}] drawn faint behind everything
+// Every dot carries data-key ("FF-now", "FF-2024") so the season tables can
+// light a dot up on hover; a final "hot" layer draws that dot on top of
+// everything else, so a dot buried behind another one is still visible.
+function buildMovementProfile({ current, past = [], cloud = [] }) {
   const W = 600, H = 470, L = 46, Rt = 584, T = 24, B = 414;
   const pw = Rt - L, ph = B - T;
 
@@ -253,6 +262,7 @@ function buildCardChart(model, history) {
   const R = Math.max(20, Math.ceil((maxAbs + 3) / 5) * 5);
   const sx = (x) => L + ((x + R) / (2 * R)) * pw;
   const sy = (y) => B - ((y + R) / (2 * R)) * ph;
+  const f = (v) => v.toFixed(1);
 
   const ticks = [];
   for (let v = -Math.floor(R / 10) * 10; v <= R; v += 10) ticks.push(v);
@@ -262,10 +272,16 @@ function buildCardChart(model, history) {
     <text x="${sx(v)}" y="${B + 16}" text-anchor="middle" class="pc-tick">${v}</text>
     <text x="${L - 8}" y="${sy(v) + 4}" text-anchor="end" class="pc-tick">${v}</text>`).join("");
 
-  const radius = (u, base, scale) => base + scale * Math.sqrt(u || 0.02);
   const parts = [];
+  const hotData = [];
 
-  // Trails and earlier seasons first, so current dots sit on top.
+  // League cloud (leaderboard rows): small, faint, and out of the way.
+  cloud.forEach((c) => {
+    if (c.horizontal_in == null || c.ivb_in == null) return;
+    if (Math.abs(c.horizontal_in) > R || Math.abs(c.ivb_in) > R) return;
+    parts.push(`<circle cx="${f(sx(c.horizontal_in))}" cy="${f(sy(c.ivb_in))}" r="2.3" class="pc-cloud" />`);
+  });
+
   const types = [...new Set(current.map((p) => p.pitch_type))];
   types.forEach((pt) => {
     const color = CARD_PITCH_COLOR[pt] || "#666";
@@ -273,7 +289,7 @@ function buildCardChart(model, history) {
     const now = current.find((p) => p.pitch_type === pt);
     if (pastPts.length) {
       const trail = pastPts.concat(now ? [{ horizontal_in: now.horizontal_in, ivb_in: now.ivb_in }] : []);
-      parts.push(`<polyline class="pc-trail" fill="none" stroke="${color}" points="${trail.map((p) => `${sx(p.horizontal_in).toFixed(1)},${sy(p.ivb_in).toFixed(1)}`).join(" ")}" />`);
+      parts.push(`<polyline class="pc-trail" fill="none" stroke="${color}" points="${trail.map((p) => `${f(sx(p.horizontal_in))},${f(sy(p.ivb_in))}`).join(" ")}" />`);
     }
   });
   types.forEach((pt) => {
@@ -282,75 +298,193 @@ function buildCardChart(model, history) {
     pastPts.forEach((h, i) => {
       const cx = sx(h.horizontal_in), cy = sy(h.ivb_in);
       const fade = 0.35 + 0.5 * (pastPts.length > 1 ? i / (pastPts.length - 1) : 1);
+      const key = `${pt}-${h.season}`;
       const tip = escapeHtml(`${CARD_PITCH_NAME[pt] || pt} ${h.season}: ${formatStat(h.velo, 1, " mph")}, ${fmtSigned(h.ivb_in)} in vert., ${fmtHorizText(h.horizontal_in)}` +
         (h.display_score != null ? `, uScore+ ${formatScore(h.display_score)}` : ""));
-      parts.push(`<g><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${radius(h.usage_rate, 3, 11).toFixed(1)}" fill="${color}" fill-opacity="${fade.toFixed(2)}" stroke="#fff" stroke-width="1.2"><title>${tip}</title></circle>` +
-        `<text x="${(cx + 5).toFixed(1)}" y="${(cy - 5).toFixed(1)}" class="pc-year">'${String(h.season).slice(2)}</text></g>`);
+      hotData.push({ key, cx, cy, color, label: String(h.season) });
+      parts.push(`<g><circle cx="${f(cx)}" cy="${f(cy)}" r="${PAST_DOT_R}" fill="${color}" fill-opacity="${fade.toFixed(2)}" stroke="#fff" stroke-width="1.2" data-key="${key}"><title>${tip}</title></circle>` +
+        `<text x="${f(cx + 5)}" y="${f(cy - 5)}" class="pc-year">'${String(h.season).slice(2)}</text></g>`);
     });
   });
 
   // League-average ring, a dotted line to the pitch, then the pitch itself.
   current.forEach((p) => {
     const color = CARD_PITCH_COLOR[p.pitch_type] || "#666";
+    const name = CARD_PITCH_NAME[p.pitch_type] || p.pitch_type;
     const cx = sx(p.horizontal_in), cy = sy(p.ivb_in);
-    const r = radius(p.usage_rate, 3, 25);
     if (p.ring && p.ring.x != null && p.ring.y != null) {
       const rx = sx(p.ring.x), ry = sy(p.ring.y);
-      parts.push(`<line x1="${rx.toFixed(1)}" y1="${ry.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${cy.toFixed(1)}" stroke="${color}" class="pc-link" />`);
-      parts.push(`<circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="6" fill="#fff" stroke="${color}" stroke-width="2"><title>${escapeHtml(CARD_PITCH_NAME[p.pitch_type] || p.pitch_type)}: league average</title></circle>`);
+      parts.push(`<line x1="${f(rx)}" y1="${f(ry)}" x2="${f(cx)}" y2="${f(cy)}" stroke="${color}" class="pc-link" />`);
+      parts.push(`<circle cx="${f(rx)}" cy="${f(ry)}" r="${RING_R}" fill="#fff" stroke="${color}" stroke-width="2"><title>${escapeHtml(name)}: league average</title></circle>`);
     }
-    const tip = escapeHtml(`${CARD_PITCH_NAME[p.pitch_type] || p.pitch_type}: ${formatStat(p.velo, 1, " mph")}, ${fmtSigned(p.ivb_in)} in vert., ${fmtHorizText(p.horizontal_in)}, uScore+ ${Math.round(p.score)}`);
-    parts.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${color}" stroke="#fff" stroke-width="1.5"><title>${tip}</title></circle>`);
+    const key = `${p.pitch_type}-now`;
+    const tip = escapeHtml(`${name} ${currentSeasonLabel()}: ${formatStat(p.velo, 1, " mph")}, ${fmtSigned(p.ivb_in)} in vert., ${fmtHorizText(p.horizontal_in)}, uScore+ ${Math.round(p.score)}`);
+    hotData.push({ key, cx, cy, color, label: String(currentSeasonLabel()) });
+    parts.push(`<circle cx="${f(cx)}" cy="${f(cy)}" r="${DOT_R}" fill="${color}" stroke="#fff" stroke-width="1.5" data-key="${key}"><title>${tip}</title></circle>`);
     const leftSide = cx > Rt - 120;
-    parts.push(`<text x="${(leftSide ? cx - r - 6 : cx + r + 6).toFixed(1)}" y="${(cy + 4.5).toFixed(1)}" text-anchor="${leftSide ? "end" : "start"}" class="pc-label">${escapeHtml(CARD_PITCH_NAME[p.pitch_type] || p.pitch_type)}</text>`);
+    parts.push(`<text x="${f(leftSide ? cx - DOT_R - 6 : cx + DOT_R + 6)}" y="${f(cy + 4.5)}" text-anchor="${leftSide ? "end" : "start"}" class="pc-label">${escapeHtml(name)}</text>`);
   });
 
+  const registry = encodeURIComponent(JSON.stringify(hotData.map((d) => ({ ...d, cx: +d.cx.toFixed(1), cy: +d.cy.toFixed(1) }))));
   return `
-    <svg viewBox="0 0 ${W} ${H}" class="pc-chart" role="img" aria-label="Movement profile of every pitch, vertical break against horizontal break">
+    <svg viewBox="0 0 ${W} ${H}" class="pc-chart" data-hot="${registry}" data-right="${Rt}" role="img" aria-label="Movement profile, vertical break against horizontal break">
       <text x="${L}" y="${T - 10}" class="pc-axis-cap">\u2191 Vertical break (in)</text>
       ${grid}
       <text x="${L}" y="${B + 36}" class="pc-axis-cap">\u2190 Glove side (in)</text>
       <text x="${Rt}" y="${B + 36}" text-anchor="end" class="pc-axis-cap">Arm side (in) \u2192</text>
       ${parts.join("")}
+      <g class="pc-hot" pointer-events="none"></g>
     </svg>`;
 }
 
-function buildCardControls(model, history) {
-  const seasonSet = [...new Set(history.filter((h) => model.pitches.some((p) => p.pitch_type === h.pitch_type)).map((h) => h.season))].sort((a, b) => a - b);
-  const chips = seasonSet.length ? `
-    <div class="pc-chips" role="group" aria-label="Earlier seasons to show">
-      <span class="pc-chips-label">Compare seasons</span>
-      ${seasonSet.map((yr) => `<button type="button" class="pc-chip" data-season="${yr}" aria-pressed="${state.card.seasons.has(yr)}"${yr === 2020 ? " title=\"Shortened season\"" : ""}>${yr}${yr === 2020 ? "*" : ""}</button>`).join("")}
-      <button type="button" class="pc-chip pc-chip-action" data-action="all">All</button>
-      <button type="button" class="pc-chip pc-chip-action" data-action="none">None</button>
-    </div>` : `<p class="pc-note">No earlier seasons on file for this pitcher.</p>`;
-  const legend = `
-    <div class="pc-chips" role="group" aria-label="Pitches to show">
-      <span class="pc-chips-label">Pitches</span>
-      ${model.pitches.map((p) => `<button type="button" class="pc-chip pc-pitch-chip" data-pitch="${p.pitch_type}" style="--pc:${CARD_PITCH_COLOR[p.pitch_type] || "#666"}" aria-pressed="${!state.card.hidden.has(p.pitch_type)}">${escapeHtml(CARD_PITCH_NAME[p.pitch_type] || p.pitch_type)}</button>`).join("")}
-    </div>`;
-  return legend + chips;
+// Hover a season row in a table and its dot lights up (drawn on top of
+// everything, so it is visible even when buried behind another dot); hover a
+// dot and its table row lights up.
+function wireChartHover(root) {
+  const svg = root.querySelector(".pc-chart");
+  if (!svg) return;
+  const hot = svg.querySelector(".pc-hot");
+  let reg = [];
+  try { reg = JSON.parse(decodeURIComponent(svg.dataset.hot || "%5B%5D")); } catch (e) { reg = []; }
+  const byKey = {};
+  reg.forEach((d) => { byKey[d.key] = d; });
+  const right = Number(svg.dataset.right) || 584;
+
+  const rows = () => root.querySelectorAll("tr[data-key]");
+  const clear = () => {
+    hot.innerHTML = "";
+    rows().forEach((tr) => tr.classList.remove("is-hot"));
+  };
+  const show = (key) => {
+    clear();
+    const d = byKey[key];
+    if (!d) return;
+    const left = d.cx > right - 90;
+    hot.innerHTML =
+      `<circle cx="${d.cx}" cy="${d.cy}" r="${DOT_R + 5}" fill="none" stroke="${d.color}" stroke-width="2" opacity="0.5" />` +
+      `<circle cx="${d.cx}" cy="${d.cy}" r="${DOT_R + 1}" fill="${d.color}" stroke="#14181c" stroke-width="2.5" />` +
+      `<text x="${left ? d.cx - DOT_R - 9 : d.cx + DOT_R + 9}" y="${d.cy - DOT_R - 4}" text-anchor="${left ? "end" : "start"}" class="pc-hot-label">${escapeHtml(d.label)}</text>`;
+    rows().forEach((tr) => { if (tr.dataset.key === key) tr.classList.add("is-hot"); });
+  };
+
+  rows().forEach((tr) => {
+    tr.addEventListener("mouseenter", () => show(tr.dataset.key));
+    tr.addEventListener("mouseleave", clear);
+  });
+  svg.querySelectorAll("circle[data-key]").forEach((c) => {
+    c.addEventListener("mouseenter", () => show(c.dataset.key));
+    c.addEventListener("mouseleave", clear);
+  });
 }
 
-function buildCardHistoryTable(model, history) {
-  const pt = state.card.focus;
-  const cur = model.pitches.find((p) => p.pitch_type === pt);
+// Season table for one pitch: the current season first, then the chosen earlier ones.
+function buildSeasonTable(pt, cur, histRows, seasons) {
   if (!cur) return "";
-  const rows = history.filter((h) => h.pitch_type === pt && state.card.seasons.has(h.season)).sort((a, b) => b.season - a.season);
-  const line = (r, label, now) => `
-    <tr${now ? " class=\"is-now\"" : ""}>
+  const rows = histRows.filter((h) => h.pitch_type === pt && seasons.has(h.season)).sort((a, b) => b.season - a.season);
+  const line = (r, label, key, now) => `
+    <tr data-key="${key}"${now ? " class=\"is-now\"" : ""}>
       <td>${label}</td><td>${formatStat(r.velo, 1)}</td><td>${fmtSigned(r.ivb_in)}</td><td>${fmtSigned(r.horizontal_in)}</td>
       <td>${r.usage_rate == null ? "-" : (r.usage_rate * 100).toFixed(1) + "%"}</td>
-      <td>${formatScore(now ? Math.round(r.score) : r.display_score)}</td>
+      <td>${formatScore(now ? Math.round(r.score != null ? r.score : r.display_score) : r.display_score)}</td>
     </tr>`;
   return `
     <div class="pc-section-head"><span>Season history &middot; ${escapeHtml(CARD_PITCH_NAME[pt] || pt)}</span></div>
     <table class="pc-history">
       <thead><tr><th>Season</th><th>Velo</th><th>Vert.</th><th>Horiz.</th><th>Usage</th><th>uScore+</th></tr></thead>
-      <tbody>${line(cur, "Now", true)}${rows.map((r) => line(r, r.season, false)).join("")}</tbody>
+      <tbody>${line(cur, currentSeasonLabel(), `${pt}-now`, true)}${rows.map((r) => line(r, r.season, `${pt}-${r.season}`, false)).join("")}</tbody>
     </table>
-    ${rows.length ? "" : "<p class=\"pc-note\">Pick seasons above to compare.</p>"}
-    <p class="pc-note">Horizontal break: positive = arm side. Each season's uScore+ is measured against that season's own league (100 = average).</p>`;
+    ${rows.length ? "" : "<p class=\"pc-note\">Pick earlier seasons to compare.</p>"}
+    <p class="pc-note">Horizontal break: positive = arm side. Each season's uScore+ is measured against that season's own league (100 = average). 2020 was a shortened season.</p>`;
+}
+
+function buildSeasonChips(histRows, pitchTypes, selected) {
+  const seasonSet = [...new Set(histRows.filter((h) => pitchTypes.includes(h.pitch_type)).map((h) => h.season))].sort((a, b) => a - b);
+  if (!seasonSet.length) return { html: `<p class="pc-note">No earlier seasons on file for this pitcher.</p>`, seasonSet };
+  return {
+    seasonSet,
+    html: `
+    <div class="pc-chips" role="group" aria-label="Earlier seasons to show">
+      <span class="pc-chips-label">Compare seasons</span>
+      ${seasonSet.map((yr) => `<button type="button" class="pc-chip" data-season="${yr}" aria-pressed="${selected.has(yr)}"${yr === 2020 ? " title=\"Shortened season\"" : ""}>${yr}${yr === 2020 ? "*" : ""}</button>`).join("")}
+      <button type="button" class="pc-chip pc-chip-action" data-action="all">All</button>
+      <button type="button" class="pc-chip pc-chip-action" data-action="none">None</button>
+    </div>`,
+  };
+}
+
+// Applies a chip click to a season set; returns true if it handled it.
+function applySeasonChip(btn, selected, seasonSet) {
+  if (btn.dataset.action === "all") { seasonSet.forEach((y) => selected.add(y)); return true; }
+  if (btn.dataset.action === "none") { selected.clear(); return true; }
+  if (btn.dataset.season) {
+    const yr = Number(btn.dataset.season);
+    if (selected.has(yr)) selected.delete(yr); else selected.add(yr);
+    return true;
+  }
+  return false;
+}
+
+// --------------------------------------------------------------------------
+// Pitcher card
+// --------------------------------------------------------------------------
+
+function buildArsenalTable(model) {
+  const rows = model.pitches.map((p) => {
+    const focus = state.card.focus === p.pitch_type;
+    const color = CARD_PITCH_COLOR[p.pitch_type] || "#666";
+    const score = Math.round(p.score);
+    return `
+      <tr class="pc-row${focus ? " is-focus" : ""}" data-pitch="${p.pitch_type}" tabindex="0" title="Show this pitch's season history">
+        <td class="pc-pitch"><span class="pc-dot" style="background:${color}"></span>${escapeHtml(CARD_PITCH_NAME[p.pitch_type] || p.pitch_type)}</td>
+        <td>${p.usage_rate == null ? "-" : Math.round(p.usage_rate * 100) + "%"}</td>
+        <td>${formatStat(p.velo, 1)}</td>
+        <td>${fmtSigned(p.ivb_in)}<span class="pc-vert-unit"> in</span></td>
+        <td>${fmtHoriz(p.horizontal_in)}</td>
+        <td class="pc-score-cell">
+          <span class="pc-score">${score}</span>
+          <span class="pc-bar" aria-hidden="true"><i style="width:${barPct(p.score).toFixed(1)}%"></i><b style="left:${BAR_TICK_PCT.toFixed(1)}%"></b></span>
+        </td>
+      </tr>`;
+  }).join("");
+  return `
+    <table class="pc-table">
+      <thead><tr><th>Pitch</th><th>Usage</th><th>Velo</th><th>Vert. break</th><th>Horiz. break</th><th>uScore+</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
+function buildCallouts(model) {
+  if (!model.callouts.length) return "";
+  return `<div class="pc-callouts">${model.callouts.map((c) => `
+    <div class="pc-callout" style="--pc: ${CARD_PITCH_COLOR[c.pitch.pitch_type] || "var(--accent)"}">
+      <div class="pc-callout-label">${escapeHtml(CARD_PITCH_NAME[c.pitch.pitch_type] || c.pitch.pitch_type)}</div>
+      <div class="pc-callout-main">${c.text} &middot; ${ordinal(c.pct)} pct</div>
+      <div class="pc-callout-sub">ranks ${ordinal(c.rank)} of ${c.of} ${pitchPlural(c.pitch.pitch_type)}</div>
+    </div>`).join("")}</div>`;
+}
+
+function buildCardControls(model, history) {
+  const types = model.pitches.map((p) => p.pitch_type);
+  const chips = buildSeasonChips(history, types, state.card.seasons).html;
+  const legend = `
+    <div class="pc-chips" role="group" aria-label="Pitches to show">
+      <span class="pc-chips-label">Pitches</span>
+      ${model.pitches.map((p) => {
+        const on = !state.card.hidden.has(p.pitch_type);
+        const focus = state.card.focus === p.pitch_type;
+        return `<button type="button" class="pc-chip pc-pitch-chip${focus ? " is-focus" : ""}" data-pitch="${p.pitch_type}" style="--pc:${CARD_PITCH_COLOR[p.pitch_type] || "#666"}" aria-pressed="${on}">${escapeHtml(CARD_PITCH_NAME[p.pitch_type] || p.pitch_type)}</button>`;
+      }).join("")}
+    </div>
+    <p class="pc-note pc-chip-hint">Click a pitch to show it and open its season history; click the highlighted pitch again to hide it.</p>`;
+  return legend + chips;
+}
+
+function cardChartPoints(model, history) {
+  const hidden = state.card.hidden;
+  const current = model.pitches.filter((p) => !hidden.has(p.pitch_type) && p.horizontal_in != null && p.ivb_in != null);
+  const past = history.filter((h) => state.card.seasons.has(h.season) && !hidden.has(h.pitch_type) && h.horizontal_in != null && h.ivb_in != null
+    && model.pitches.some((p) => p.pitch_type === h.pitch_type));
+  return { current, past };
 }
 
 async function renderPitcherCard() {
@@ -382,7 +516,6 @@ async function renderPitcherCard() {
     focus: model.pitches[0].pitch_type,
   };
 
-  const year = state.updatedIso ? new Date(state.updatedIso).getFullYear() : "";
   const through = state.updatedIso
     ? new Date(state.updatedIso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
     : "";
@@ -393,7 +526,7 @@ async function renderPitcherCard() {
         <button type="button" class="pc-back" id="pc-back">\u2190 Leaderboard</button>
         <div class="pc-eyebrow">uScore+ &middot; Pitcher profile</div>
         <h2 class="pc-name">${escapeHtml(state.playerName)}</h2>
-        <p class="pc-sub">${year ? year + " season &middot; " : ""}${model.pitches.length} pitch type${model.pitches.length === 1 ? "" : "s"}</p>
+        <p class="pc-sub">${currentSeasonLabel()} season &middot; ${model.pitches.length} pitch type${model.pitches.length === 1 ? "" : "s"}</p>
       </div>
       <div class="pc-hero-right">
         <div class="pc-eyebrow" title="Top-weighted blend of his three best pitch scores: 50% best, 30% second, 20% third (each capped at 135)">Arsenal uScore+</div>
@@ -407,7 +540,7 @@ async function renderPitcherCard() {
       <div id="pc-callouts"></div>
       <div class="pc-lower">
         <div class="pc-right">
-          <div class="pc-section-head"><span>Movement profile</span><em>ring = league avg &middot; dot size = usage</em></div>
+          <div class="pc-section-head"><span>Movement profile</span><em>ring = league avg &middot; hover a season to find its dot</em></div>
           <div id="pc-chart"></div>
           <div id="pc-controls"></div>
         </div>
@@ -420,19 +553,25 @@ async function renderPitcherCard() {
     <footer class="pc-foot"><span>100 = league average for each pitch type${through ? " &middot; league data through " + through : ""}</span></footer>
   `;
 
+  const focusPitch = (pt) => { state.card.focus = pt; state.card.hidden.delete(pt); };
+
   const redraw = () => {
+    const { current, past } = cardChartPoints(model, history);
+    const focusCur = model.pitches.find((p) => p.pitch_type === state.card.focus && !state.card.hidden.has(p.pitch_type));
     host.querySelector("#pc-arsenal").innerHTML = buildArsenalTable(model);
     host.querySelector("#pc-callouts").innerHTML = buildCallouts(model);
-    host.querySelector("#pc-history").innerHTML = buildCardHistoryTable(model, history);
-    host.querySelector("#pc-chart").innerHTML = buildCardChart(model, history);
+    host.querySelector("#pc-history").innerHTML = focusCur
+      ? buildSeasonTable(state.card.focus, focusCur, history, state.card.seasons)
+      : "<p class=\"pc-note\">Click a pitch to see its season history.</p>";
+    host.querySelector("#pc-chart").innerHTML = buildMovementProfile({ current, past });
     host.querySelector("#pc-controls").innerHTML = buildCardControls(model, history);
     wire();
+    wireChartHover(host);
   };
 
-  const allSeasons = () => histSeasons.slice();
   const wire = () => {
     host.querySelectorAll(".pc-row").forEach((tr) => {
-      const pick = () => { state.card.focus = tr.dataset.pitch; redraw(); };
+      const pick = () => { focusPitch(tr.dataset.pitch); redraw(); };
       tr.addEventListener("click", pick);
       tr.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
     });
@@ -440,12 +579,18 @@ async function renderPitcherCard() {
       btn.addEventListener("click", () => {
         if (btn.dataset.pitch) {
           const pt = btn.dataset.pitch;
-          if (state.card.hidden.has(pt)) state.card.hidden.delete(pt); else state.card.hidden.add(pt);
-        } else if (btn.dataset.action === "all") state.card.seasons = new Set(allSeasons());
-        else if (btn.dataset.action === "none") state.card.seasons = new Set();
-        else {
-          const yr = Number(btn.dataset.season);
-          if (state.card.seasons.has(yr)) state.card.seasons.delete(yr); else state.card.seasons.add(yr);
+          const visible = !state.card.hidden.has(pt);
+          if (visible && state.card.focus === pt) {
+            // Clicking the focused pitch again hides it; focus moves to another visible pitch.
+            state.card.hidden.add(pt);
+            const next = model.pitches.find((p) => !state.card.hidden.has(p.pitch_type));
+            state.card.focus = next ? next.pitch_type : null;
+          } else {
+            focusPitch(pt);
+          }
+        } else {
+          const seasonSet = [...new Set(history.map((h) => h.season))];
+          applySeasonChip(btn, state.card.seasons, seasonSet);
         }
         redraw();
       });
@@ -454,4 +599,55 @@ async function renderPitcherCard() {
 
   host.querySelector("#pc-back").addEventListener("click", backToLeaderboard);
   redraw();
+}
+
+// --------------------------------------------------------------------------
+// Leaderboard-row panel: the same chart as the card, one pitch, plus a faint
+// cloud of every other qualifying pitch of that type.
+// --------------------------------------------------------------------------
+
+async function initHistoryControls(container, row, _cloud, pitchType) {
+  const controls = container.querySelector(".history-controls");
+  const chartEl = container.querySelector(".move-chart");
+  if (!controls || !chartEl) return;
+  chartEl.innerHTML = "<p class=\"chart-caption\">Loading chart...</p>";
+
+  let league, all;
+  try {
+    [league, all] = await Promise.all([fetchLeagueAll(), fetchPlayerHistory(row.player_id)]);
+  } catch (err) {
+    console.error(err);
+    chartEl.innerHTML = "<p class=\"chart-caption\">Couldn't load the movement chart.</p>";
+    return;
+  }
+  if (!controls.isConnected) return; // panel was re-rendered or closed while loading
+
+  const t = league.types[pitchType];
+  const mine = (league.byPlayer[row.player_id] || []).find((r) => r.pitch_type === pitchType) || {
+    ...row, score: row.value != null ? row.value : row.display_score,
+  };
+  const ring = t ? { x: t.avg.horizontal_in, y: t.avg.ivb_in } : null;
+  const hist = all.filter((r) => r.pitch_type === pitchType).sort((a, b) => a.season - b.season);
+  const seasons = hist.map((r) => r.season);
+  if (!state.historySeasons) state.historySeasons = new Set(seasons.slice(-DEFAULT_PAST_SEASONS));
+
+  const draw = () => {
+    const selected = new Set([...state.historySeasons].filter((y) => seasons.includes(y)));
+    const past = hist.filter((r) => selected.has(r.season) && r.horizontal_in != null && r.ivb_in != null);
+    const current = mine.horizontal_in != null && mine.ivb_in != null ? [{ ...mine, pitch_type: pitchType, ring }] : [];
+    const label = escapeHtml(PITCH_LABELS[pitchType] || pitchType);
+    chartEl.innerHTML = buildMovementProfile({ current, past, cloud: t ? t.list : [] }) +
+      `<p class="chart-caption">Ring = league average ${label}; faint dots = every qualifying ${label} this season (${t ? t.n : 0} pitchers). Dashed line joins earlier seasons to this one.</p>`;
+    const chips = buildSeasonChips(all, [pitchType], selected);
+    controls.innerHTML = chips.html + buildSeasonTable(pitchType, mine, hist, selected);
+    controls.querySelectorAll(".pc-chip").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation(); // the panel sits inside a clickable table row
+        applySeasonChip(btn, state.historySeasons, seasons);
+        draw();
+      });
+    });
+    wireChartHover(container);
+  };
+  draw();
 }
