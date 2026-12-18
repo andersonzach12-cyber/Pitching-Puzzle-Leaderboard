@@ -61,6 +61,7 @@ const state = {
   historyCache: {},     // player_id -> earlier-season rows (static history/<id>.json), cached per session
   historySeasons: null, // Set of earlier seasons shown on the movement chart; null = all available
   historyZoom: true,    // movement chart framed on the pitcher's own seasons (true) or the whole league (false)
+  currentSeason: null,  // newest season in pitch_metrics
   leagueAll: null,      // every qualifying pitch, indexed (pitcher-card.js)
   updatedIso: null,     // last successful refresh time
   updatedPromise: null,
@@ -134,12 +135,13 @@ async function fetchCloud(pitchType) {
 }
 
 async function searchPitchers(query) {
-  const { data, error } = await client
-    .from("pitchers")
-    .select("player_id, pitcher_name")
-    .ilike("pitcher_name", `%${query}%`)
-    .order("pitcher_name")
-    .limit(8);
+  // Match every word typed, in any order, so "Paul Skenes" finds the stored
+  // "Skenes, Paul" (a single %phrase% match only works for "Skenes, Pa...").
+  const tokens = query.replace(/,/g, " ").split(/\s+/).filter(Boolean)
+    .map((t) => t.replace(/[%_\\]/g, "\\$&"));
+  let q = client.from("pitchers").select("player_id, pitcher_name");
+  tokens.forEach((t) => { q = q.ilike("pitcher_name", `%${t}%`); });
+  const { data, error } = await q.order("pitcher_name").limit(8);
   if (error) throw error;
   // The DB stores "Last, First" (straight from Baseball Savant); the search
   // itself and the alphabetical .order() above stay on that raw form (so
@@ -227,135 +229,6 @@ function tierClass(value, allValues) {
 // --------------------------------------------------------------------------
 
 
-// A few round-number tick positions between lo and hi, for the axes of the zoomed view.
-function niceTicks(lo, hi, target = 5) {
-  const span = hi - lo;
-  if (!(span > 0)) return [];
-  const raw = span / target;
-  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
-  const step = [1, 2, 5, 10].map((m) => m * mag).find((st) => st >= raw) || raw;
-  const out = [];
-  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(Math.round(v * 1000) / 1000);
-  return out;
-}
-
-// `past` is an optional list of this pitcher's earlier-season rows for the same
-// pitch type ({season, horizontal_in, ivb_in, ...}); they are drawn as labeled
-// dots joined oldest -> now by a dashed trail.
-function buildMovementChartSvg(cloud, highlightPlayerId, pitchType, past = [], { zoom = false } = {}) {
-  const points = cloud.filter((r) => r.horizontal_in != null && r.ivb_in != null);
-  if (!points.length) {
-    return "<p class=\"chart-caption\">No movement data available for this pitch type yet.</p>";
-  }
-  const pastPts = past
-    .filter((r) => r.horizontal_in != null && r.ivb_in != null)
-    .sort((a, b) => a.season - b.season);
-
-  const width = 320, height = 220, pad = 30;
-  const nowPt = points.find((p) => p.player_id === highlightPlayerId);
-  // Zoomed: frame just this pitcher's own seasons (plus a margin) so dots that
-  // sit inside the dense league cloud are still told apart. Otherwise the
-  // frame covers the whole league, as before.
-  const zoomed = zoom && pastPts.length > 0;
-  let xs, ys;
-  if (zoomed) {
-    const own = pastPts.concat(nowPt ? [nowPt] : []);
-    xs = own.map((p) => p.horizontal_in);
-    ys = own.map((p) => p.ivb_in);
-  } else {
-    xs = points.map((p) => p.horizontal_in).concat(pastPts.map((p) => p.horizontal_in));
-    ys = points.map((p) => p.ivb_in).concat(pastPts.map((p) => p.ivb_in));
-  }
-  let xMin = Math.min(...xs), xMax = Math.max(...xs);
-  let yMin = Math.min(...ys), yMax = Math.max(...ys);
-  if (zoomed) {
-    const grow = (lo, hi) => {
-      const margin = Math.max((hi - lo) * 0.3, 1.5);
-      return [lo - margin, hi + margin];
-    };
-    [xMin, xMax] = grow(xMin, xMax);
-    [yMin, yMax] = grow(yMin, yMax);
-  }
-  const xSpan = xMax - xMin || 1;
-  const ySpan = yMax - yMin || 1;
-
-  const sx = (x) => pad + ((x - xMin) / xSpan) * (width - 2 * pad);
-  // SVG y grows downward, so flip: higher break drawn higher on screen.
-  const sy = (y) => height - pad - ((y - yMin) / ySpan) * (height - 2 * pad);
-
-  const dots = points.map((p) => {
-    const isHighlight = p.player_id === highlightPlayerId;
-    if (isHighlight && pastPts.length) return ""; // drawn last, on top of the trail
-    if (zoomed && (p.horizontal_in < xMin || p.horizontal_in > xMax || p.ivb_in < yMin || p.ivb_in > yMax)) return "";
-    const r = isHighlight ? 5.5 : 2.6;
-    const fill = isHighlight ? "#14532d" : "#b7c9bb";
-    const opacity = isHighlight ? 1 : (pastPts.length ? 0.35 : 0.55);
-    const title = escapeHtml(`${p.pitcher_name || ""}: ${formatStat(p.horizontal_in, 1, "\" horiz")}, ${formatStat(p.ivb_in, 1, "\" IVB")}`);
-    return `<circle cx="${sx(p.horizontal_in).toFixed(1)}" cy="${sy(p.ivb_in).toFixed(1)}" r="${r}" fill="${fill}" fill-opacity="${opacity}"><title>${title}</title></circle>`;
-  }).join("");
-
-  let overlay = "";
-  if (pastPts.length) {
-    const now = nowPt;
-    const trailPts = pastPts.concat(now ? [now] : []);
-    const trail = trailPts.length > 1
-      ? `<polyline points="${trailPts.map((p) => `${sx(p.horizontal_in).toFixed(1)},${sy(p.ivb_in).toFixed(1)}`).join(" ")}" fill="none" stroke="#5f8f6e" stroke-width="1.2" stroke-dasharray="3 2" stroke-opacity="0.8" />`
-      : "";
-    // Older seasons lighter, newer darker, so direction of travel reads at a glance.
-    const shade = (i) => {
-      const t = pastPts.length > 1 ? i / (pastPts.length - 1) : 1;
-      const mix = (a, b) => Math.round(a + (b - a) * t);
-      return `rgb(${mix(158, 47)}, ${mix(197, 125)}, ${mix(168, 74)})`;
-    };
-    const pastDots = pastPts.map((p, i) => {
-      const cx = sx(p.horizontal_in), cy = sy(p.ivb_in);
-      const title = escapeHtml(
-        `${p.season}: ${formatStat(p.velo, 1, " mph")}, ${formatStat(p.horizontal_in, 1, "\" horiz")}, ${formatStat(p.ivb_in, 1, "\" IVB")}` +
-        (p.display_score != null ? `, uScore+ ${formatScore(p.display_score)}` : "")
-      );
-      return `<g><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.5" fill="${shade(i)}" stroke="#fff" stroke-width="1"><title>${title}</title></circle>` +
-        `<text x="${(cx + 6).toFixed(1)}" y="${(cy - 5).toFixed(1)}" font-size="8" fill="#3d5a46" paint-order="stroke" stroke="#fff" stroke-width="2">'${String(p.season).slice(2)}</text></g>`;
-    }).join("");
-    let nowDot = "";
-    if (now) {
-      const cx = sx(now.horizontal_in), cy = sy(now.ivb_in);
-      const title = escapeHtml(`Current season: ${formatStat(now.velo, 1, " mph")}, ${formatStat(now.horizontal_in, 1, "\" horiz")}, ${formatStat(now.ivb_in, 1, "\" IVB")}`);
-      nowDot = `<g><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="5.8" fill="#14532d" stroke="#fff" stroke-width="1.2"><title>${title}</title></circle>` +
-        `<text x="${(cx + 7).toFixed(1)}" y="${(cy - 6).toFixed(1)}" font-size="8.5" font-weight="700" fill="#14532d" paint-order="stroke" stroke="#fff" stroke-width="2">Now</text></g>`;
-    }
-    overlay = trail + pastDots + nowDot;
-  }
-
-  // Numbered axes whenever the overlay is on, so the zoomed frame can be read.
-  let ticks = "";
-  if (pastPts.length) {
-    const fmt = (v) => (Math.abs(v - Math.round(v)) < 1e-6 ? String(Math.round(v)) : v.toFixed(1));
-    ticks = niceTicks(xMin, xMax).map((v) =>
-      `<line x1="${sx(v).toFixed(1)}" y1="${pad}" x2="${sx(v).toFixed(1)}" y2="${height - pad}" stroke="#f0f0f0" />` +
-      `<text x="${sx(v).toFixed(1)}" y="${height - pad + 11}" text-anchor="middle" font-size="8" fill="#8a8a8a">${fmt(v)}</text>`).join("") +
-      niceTicks(yMin, yMax).map((v) =>
-      `<line x1="${pad}" y1="${sy(v).toFixed(1)}" x2="${width - pad}" y2="${sy(v).toFixed(1)}" stroke="#f0f0f0" />` +
-      `<text x="${pad - 4}" y="${(sy(v) + 3).toFixed(1)}" text-anchor="end" font-size="8" fill="#8a8a8a">${fmt(v)}</text>`).join("");
-  }
-
-  const caption = pastPts.length
-    ? `Every qualifying ${escapeHtml(PITCH_LABELS[pitchType] || pitchType)} this season (${points.length} pitchers). Joined dots are this pitcher's earlier seasons, oldest to now${zoomed ? " (zoomed in; faded dots are the rest of the league)" : ""}.`
-    : `Every qualifying ${escapeHtml(PITCH_LABELS[pitchType] || pitchType)} this season (${points.length} pitchers); the highlighted dot is this pitcher's.`;
-
-  return `
-    <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Movement profile scatter plot">
-      <line x1="${pad}" y1="${height - pad}" x2="${width - pad}" y2="${height - pad}" stroke="#e3e3e3" />
-      <line x1="${pad}" y1="${pad}" x2="${pad}" y2="${height - pad}" stroke="#e3e3e3" />
-      <text x="${width / 2}" y="${height - 6}" text-anchor="middle" font-size="9" fill="#6b6b6b">Horizontal break (in, arm-side +)</text>
-      <text x="10" y="${height / 2}" text-anchor="middle" font-size="9" fill="#6b6b6b" transform="rotate(-90 10 ${height / 2})">Induced vertical break (in)</text>
-      ${ticks}
-      ${dots}
-      ${overlay}
-    </svg>
-    <p class="chart-caption">${caption}</p>
-  `;
-}
-
 // --------------------------------------------------------------------------
 // Past-season overlay for the movement chart. Earlier seasons come from static
 // files (history/<player_id>.json, built by pipeline/build_history_json.py), so
@@ -382,80 +255,12 @@ async function fetchPlayerHistory(playerId) {
   return rows;
 }
 
-function buildHistoryTable(row, selected) {
-  const cells = (r, label) => `
-    <tr${label === "Now" ? " class=\"history-now\"" : ""}>
-      <td>${label}</td>
-      <td>${formatStat(r.velo, 1)}</td>
-      <td>${formatStat(r.ivb_in, 1)}</td>
-      <td>${formatStat(r.horizontal_in, 1)}</td>
-      <td>${formatStat(r.spin_rpm, 0)}</td>
-      <td>${formatPercent(r.usage_rate)}</td>
-      <td>${formatScore(r.display_score != null ? r.display_score : r.value)}</td>
-    </tr>`;
-  const body = [...selected].sort((a, b) => b.season - a.season).map((r) => cells(r, r.season)).join("");
-  return `
-    <table class="history-table">
-      <thead><tr><th>Season</th><th>Velo</th><th>IVB</th><th>Horiz</th><th>Spin</th><th>Usage</th><th>uScore+</th></tr></thead>
-      <tbody>${cells(row, "Now")}${body}</tbody>
-    </table>
-    <p class=\"chart-caption\">Each season's uScore+ is measured against that season's own league (100 = average). 2020 was a shortened season.</p>`;
-}
-
-async function initHistoryControls(container, row, cloud, pitchType) {
-  const controls = container.querySelector(".history-controls");
-  const chartEl = container.querySelector(".move-chart");
-  if (!controls || !chartEl) return;
-
-  const all = await fetchPlayerHistory(row.player_id);
-  if (!controls.isConnected) return; // panel was re-rendered or closed while loading
-  const avail = all.filter((r) => r.pitch_type === pitchType).sort((a, b) => a.season - b.season);
-  if (!avail.length) {
-    controls.innerHTML = "<p class=\"chart-caption\">No earlier-season data for this pitch type.</p>";
-    return;
-  }
-  const seasons = avail.map((r) => r.season);
-
-  const draw = () => {
-    const chosen = state.historySeasons ? state.historySeasons : new Set(seasons);
-    const selected = avail.filter((r) => chosen.has(r.season));
-    chartEl.innerHTML = buildMovementChartSvg(cloud, row.player_id, pitchType, selected, { zoom: state.historyZoom });
-    controls.innerHTML = `
-      <div class="history-chips" role="group" aria-label="Earlier seasons to show">
-        <span class="history-label">Compare seasons</span>
-        ${seasons.map((yr) => `<button type="button" class="history-chip" data-season="${yr}" aria-pressed="${chosen.has(yr)}"${yr === 2020 ? " title=\"Shortened season\"" : ""}>${yr}${yr === 2020 ? "*" : ""}</button>`).join("")}
-        <button type="button" class="history-chip history-chip-action" data-action="all">All</button>
-        <button type="button" class="history-chip history-chip-action" data-action="none">None</button>
-        <button type="button" class="history-chip history-chip-action" data-action="zoom" aria-pressed="${state.historyZoom}" title="Frame the chart on this pitcher's own seasons, or the whole league">Zoom in</button>
-      </div>
-      ${selected.length ? buildHistoryTable(row, selected) : ""}
-    `;
-    controls.querySelectorAll(".history-chip").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation(); // the panel sits inside a clickable table row
-        const cur = new Set(state.historySeasons ? state.historySeasons : seasons);
-        if (btn.dataset.action === "zoom") { state.historyZoom = !state.historyZoom; draw(); return; }
-        if (btn.dataset.action === "all") state.historySeasons = new Set(seasons);
-        else if (btn.dataset.action === "none") state.historySeasons = new Set();
-        else {
-          const yr = Number(btn.dataset.season);
-          if (cur.has(yr)) cur.delete(yr); else cur.add(yr);
-          state.historySeasons = cur;
-        }
-        draw();
-      });
-    });
-  };
-  draw();
-}
-
 // showProfileLink is only true when this panel is opened from the
 // per-pitch-type leaderboard, where the person hasn't navigated to this
 // pitcher's own profile yet. When it's opened from the player (arsenal)
 // view, they're already looking at that pitcher's full profile, so the
 // link would be a no-op and is left off.
 function buildDetailPanel(row, cloud, pitchType, { showProfileLink = false } = {}) {
-  const chart = buildMovementChartSvg(cloud, row.player_id, pitchType);
   const profileLink = showProfileLink
     ? `<button type="button" class="view-profile-btn">View full profile &rarr;</button>`
     : "";
@@ -475,7 +280,7 @@ function buildDetailPanel(row, cloud, pitchType, { showProfileLink = false } = {
         ${profileLink}
       </div>
       <div class="detail-chart">
-        <div class="move-chart">${chart}</div>
+        <div class="move-chart"></div>
         <div class="history-controls"></div>
       </div>
     </div>
@@ -708,7 +513,14 @@ async function loadLeaderboard() {
 // Player (arsenal) view
 // --------------------------------------------------------------------------
 
+function setPitchControlsHidden(hidden) {
+  document.getElementById("pitch-select").hidden = hidden;
+  const label = document.querySelector("label[for=pitch-select]");
+  if (label) label.hidden = hidden;
+}
+
 function renderPlayerView() {
+  setPitchControlsHidden(true);
   document.getElementById("player-header").hidden = true;
   document.getElementById("league-strip").hidden = true;
   document.querySelector(".table-toolbar").hidden = true;
@@ -729,6 +541,7 @@ async function selectPlayer(playerId, pitcherName) {
 }
 
 function backToLeaderboard() {
+  setPitchControlsHidden(false);
   state.view = "leaderboard";
   state.expandedKey = null;
   state.playerId = null;
