@@ -750,7 +750,7 @@ td.value.score-cell {
 }
 
 .detail-stats {
-  flex: 1 1 200px;
+  flex: 0 1 220px;
   min-width: 180px;
 }
 
@@ -791,7 +791,7 @@ td.value.score-cell {
 }
 
 .detail-chart {
-  flex: 1 1 280px;
+  flex: 1 1 420px;
   min-width: 260px;
 }
 
@@ -1208,3 +1208,120 @@ footer {
 
 .leaderboard-footer[hidden] { display: none; }
 .table-scroll[hidden], .table-toolbar[hidden] { display: none; }
+
+/* ======================================================================
+   Tabs (injected by nav.js into the header band)
+   ====================================================================== */
+.site-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.2rem 1.6rem;
+  margin-top: 1.1rem;
+}
+
+.site-nav .nav-link {
+  display: inline-block;
+  padding: 0.35rem 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.78);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+
+.site-nav .nav-link:hover { color: #fff; }
+.site-nav .nav-link.is-active { color: #fff; border-bottom-color: var(--accent-soft); }
+
+.nav-drop { position: relative; display: flex; align-items: flex-end; }
+
+.nav-caret {
+  background: none;
+  border: none;
+  padding: 0.35rem 0 0.35rem 0.4rem;
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.78);
+  cursor: pointer;
+  line-height: 1.1;
+}
+.nav-caret:hover { color: #fff; }
+
+.nav-menu {
+  display: none;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 30;
+  min-width: 200px;
+  padding: 0.35rem 0;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--accent-strong);
+  border-radius: 0 0 4px 4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.nav-drop:hover .nav-menu,
+.nav-drop:focus-within .nav-menu,
+.nav-drop.open .nav-menu { display: block; }
+
+.nav-menu a {
+  display: block;
+  padding: 0.45rem 1rem;
+  font-size: 0.9rem;
+  color: var(--ink);
+  text-decoration: none;
+}
+.nav-menu a:hover, .nav-menu a:focus-visible { background: var(--accent-bg); color: var(--accent); outline: none; }
+.nav-menu a.is-current { font-weight: 600; color: var(--accent); }
+
+.coming-soon {
+  margin: 3rem auto;
+  max-width: 34rem;
+  padding: 2rem 1.75rem;
+  text-align: center;
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--accent);
+  border-radius: 4px;
+}
+.coming-soon h2 {
+  margin: 0 0 0.5rem;
+  font-family: var(--font-display);
+  font-size: 2rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.coming-soon p { margin: 0; color: var(--muted); }
+.coming-soon a { color: var(--accent-strong); }
+
+/* ======================================================================
+   Show-all button now lives in the top toolbar, beside "Show pitch metrics"
+   ====================================================================== */
+.table-toolbar { align-items: center; flex-wrap: wrap; gap: 0.6rem; }
+.table-toolbar .leaderboard-footer { padding: 0; gap: 0.6rem; justify-content: flex-end; }
+.table-toolbar .leaderboard-footer-note { font-size: 0.82rem; }
+
+/* ======================================================================
+   Chart hover highlight, league cloud, focused-pitch chip
+   ====================================================================== */
+.pc-cloud { fill: #b9c7bd; opacity: 0.5; }
+.pc-hot-label {
+  font-size: 15px;
+  font-weight: 700;
+  fill: var(--ink);
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 4px;
+}
+.pc-chart circle[data-key] { cursor: pointer; }
+.pc-history tr[data-key] { cursor: default; }
+.pc-history tr.is-hot td { background: #fff4c9; }
+.pc-history tr.is-now.is-hot td { background: #fff4c9; }
+.pc-pitch-chip.is-focus { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--pc); }
+.pc-chip-hint { margin-top: 0.4rem; }
+.detail-chart .pc-chips { margin-top: 0.5rem; }
+.detail-chart .pc-history { margin-top: 0.25rem; }
+.detail-chart .pc-section-head { margin-top: 0.9rem; }
