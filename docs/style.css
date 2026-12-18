@@ -1325,3 +1325,5 @@ footer {
 .detail-chart .pc-chips { margin-top: 0.5rem; }
 .detail-chart .pc-history { margin-top: 0.25rem; }
 .detail-chart .pc-section-head { margin-top: 0.9rem; }
+
+.build-stamp { margin: 0.5rem 0 0; font-size: 0.68rem; color: #9aa39c; }
