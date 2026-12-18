@@ -2,6 +2,7 @@
 // tabs live in one place: Pitch Leaderboards (hover for the pitch types),
 // Delivery Visualizer, Comparison.
 (function () {
+  window.USCORE_BUILD = Object.assign(window.USCORE_BUILD || {}, { nav: true });
   const header = document.querySelector("header.page-header");
   if (!header) return;
 
