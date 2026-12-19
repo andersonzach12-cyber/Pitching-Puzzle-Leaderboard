@@ -180,13 +180,21 @@ SL_TO_ST_RECLASSIFY = {
 # level before the groupby below -- so a pitcher here who already throws a
 # separate, distinct slider (Soriano, Singer, Pérez, Bachar) has this pitch
 # correctly MERGED into that same arsenal slot via the ordinary groupby/mean.
+#
+# 2026-12 follow-up: three of the four pitchers above who already throw a
+# separate slider -- Soriano (666277), Pérez (691587) and Bachar (669199) --
+# were REMOVED from this set. Checked against the 2026 Savant export, each
+# throws two clearly distinct breaking balls (slider vs sweeper 3-5 mph and
+# 6-7 in of horizontal break apart, both at 9-22% usage), and merging them
+# blended two different shapes into one dot and one score. They now keep a
+# separate SL and ST, the same way Nolan McLean's are kept. Singer (663903)
+# stays merged: his slider and sweeper are within 1 mph and ~2.5 in of
+# horizontal break of each other, so scoring them apart would split what is
+# really one pitch.
 ST_TO_SL_RECLASSIFY = {
-    666277,  # Soriano, George -- merges into his existing SL
-    663903,  # Singer, Brady -- merges into his existing SL
+    663903,  # Singer, Brady -- merges into his existing SL (shapes nearly identical)
     700712,  # Ureña, Walbert
     661395,  # Duran, Jhoan
-    691587,  # Pérez, Eury -- merges into his existing SL
-    669199,  # Bachar, Lake -- merges into his existing SL
     678394,  # Bello, Brayan
     666200,  # Luzardo, Jesús
 }
