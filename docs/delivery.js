@@ -611,6 +611,7 @@ function renderSelected() {
     const yrs = Object.keys(p.s).map(Number).sort((a, b) => a - b);
     return `<li data-id="${s.id}"><span class="dv-swatch" style="background:${s.color}"></span>` +
       `<span class="dv-sel-name">${esc(displayName(p.n))}<em>${p.h}HP &middot; ${yrs[0]}\u2013${yrs[yrs.length - 1]}</em></span>` +
+      `<a class="dv-cmp" href="compare.html?a=${s.id}&sa=${yrs[yrs.length - 1]}" title="Compare ${esc(displayName(p.n))} with another pitcher">Compare</a>` +
       `<button type="button" class="dv-x" aria-label="Remove ${esc(displayName(p.n))}">\u00d7</button></li>`;
   }).join("") || `<li class="dv-empty">No pitcher selected. Search above to add one.</li>`;
   ul.querySelectorAll(".dv-x").forEach((b) => b.addEventListener("click", () => {
