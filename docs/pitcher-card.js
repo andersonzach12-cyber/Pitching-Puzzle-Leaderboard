@@ -529,6 +529,7 @@ async function renderPitcherCard() {
         <h2 class="pc-name">${escapeHtml(state.playerName)}</h2>
         <p class="pc-sub">${currentSeasonLabel()} season &middot; ${model.pitches.length} pitch type${model.pitches.length === 1 ? "" : "s"}</p>
         <a class="pc-link-btn" href="delivery.html?player_id=${encodeURIComponent(state.playerId)}">View release point in 3-D &rarr;</a>
+        <a class="pc-link-btn" href="compare.html?a=${encodeURIComponent(state.playerId)}">Compare with&hellip;</a>
       </div>
       <div class="pc-hero-right">
         <div class="pc-eyebrow" title="Top-weighted blend of his three best pitch scores: 50% best, 30% second, 20% third (each capped at 135)">Arsenal uScore+</div>
