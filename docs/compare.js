@@ -34,6 +34,7 @@ window.USCORE_BUILD = Object.assign(window.USCORE_BUILD || {}, { compare: true }
     hiddenTypes: new Set(),
     arm: false,
     cloud: true,
+    rings: true,
   };
 
   // ------------------------------------------------------------------------
@@ -231,7 +232,7 @@ window.USCORE_BUILD = Object.assign(window.USCORE_BUILD || {}, { compare: true }
 
     let maxAbs = 0;
     shown.forEach((p) => { maxAbs = Math.max(maxAbs, Math.abs(p.r.horizontal_in), Math.abs(p.r.ivb_in)); });
-    rings.forEach((g) => { maxAbs = Math.max(maxAbs, Math.abs(g.x), Math.abs(g.y)); });
+    if (state.rings) rings.forEach((g) => { maxAbs = Math.max(maxAbs, Math.abs(g.x), Math.abs(g.y)); });
     const R = Math.max(20, Math.ceil((maxAbs + 3) / 5) * 5);
     const sx = (x) => L + ((x + R) / (2 * R)) * pw;
     const sy = (y) => B - ((y + R) / (2 * R)) * ph;
@@ -257,7 +258,7 @@ window.USCORE_BUILD = Object.assign(window.USCORE_BUILD || {}, { compare: true }
     }
 
     // League-average rings
-    rings.forEach((g) => {
+    if (state.rings) rings.forEach((g) => {
       const color = PITCH_COLOR[g.type] || "#666";
       parts.push(`<circle cx="${f1(sx(g.x))}" cy="${f1(sy(g.y))}" r="${RING_R}" fill="#fff" stroke="${color}" stroke-width="2"><title>${esc(PITCH_NAME[g.type] || g.type)}: ${g.season} league average</title></circle>`);
     });
@@ -289,7 +290,7 @@ window.USCORE_BUILD = Object.assign(window.USCORE_BUILD || {}, { compare: true }
       parts.push(`<text x="${f1(leftSide ? cx - DOT_R - 6 : cx + DOT_R + 6)}" y="${f1(cy + 4)}" text-anchor="${leftSide ? "end" : "start"}" class="pc-label" pointer-events="none">${p.type}</text>`);
     });
 
-    if (state.arm) parts.push(buildInset(slots, L, T, B, Rt, shown.map((p) => [sx(p.r.horizontal_in), sy(p.r.ivb_in)]).concat(rings.map((g) => [sx(g.x), sy(g.y)]))));
+    if (state.arm) parts.push(buildInset(slots, L, T, B, Rt, shown.map((p) => [sx(p.r.horizontal_in), sy(p.r.ivb_in)]).concat((state.rings ? rings : []).map((g) => [sx(g.x), sy(g.y)]))));
 
     return `<svg viewBox="0 0 ${W} ${H}" class="pc-chart" role="img" aria-label="Movement profile comparing two pitchers">
       <text x="${L}" y="${T - 10}" class="pc-axis-cap">\u2191 Vertical break (in)</text>
@@ -541,7 +542,7 @@ window.USCORE_BUILD = Object.assign(window.USCORE_BUILD || {}, { compare: true }
       ? `No arm angle on file for ${noDel.join(" and ")} that season (Statcast only tracks it from 2020, and it needs 50+ pitches), so that arm line is left off.`
       : state.arm
         ? "Arm action: each line runs from the crosshair at the pitcher\u2019s arm angle toward the arm side, so you can see how his movement lines up with his slot. The inset shows his average release point and arm, in feet."
-        : "Every pitch is the same size, whatever its usage. Circles are the first pitcher, diamonds the second. The faint cloud is every league pitch of the same types that season, and each white ring marks the league average for that pitch.";
+        : "Every pitch is the same size, whatever its usage. Circles are the first pitcher, diamonds the second. The faint cloud is every league pitch of the same types that season, and each white ring marks the league average for that pitch (the rings can be switched off).";
     wireHover();
   }
 
@@ -579,6 +580,7 @@ window.USCORE_BUILD = Object.assign(window.USCORE_BUILD || {}, { compare: true }
     $("cmp-arm").checked = state.arm;
     $("cmp-arm").addEventListener("change", (e) => { state.arm = e.target.checked; draw(); syncUrl(); });
     $("cmp-cloud").addEventListener("change", (e) => { state.cloud = e.target.checked; draw(); });
+    $("cmp-rings").addEventListener("change", (e) => { state.rings = e.target.checked; draw(); });
     refresh();
     if (!state.slots.a || !state.slots.b) {
       const empty = document.querySelector(`input[data-search="${state.slots.a ? "b" : "a"}"]`);
