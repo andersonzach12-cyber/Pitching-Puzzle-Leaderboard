@@ -1459,3 +1459,6 @@ body:has(main.dv-page) { --page-w: 1200px; }
 .cmp-tables .pc-section-head { margin-top: 1.6rem; }
 .cmp-table tbody th { text-align: left; font-weight: 600; color: var(--muted); font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; border-bottom: 1px solid var(--line); background: none; padding: 0.5rem 0.7rem 0.5rem 0.2rem; }
 .cmp-table thead th:first-child { width: 28%; }
+
+.dv-cmp { font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent-strong); text-decoration: none; margin-right: 0.5rem; white-space: nowrap; }
+.dv-cmp:hover { text-decoration: underline; }
