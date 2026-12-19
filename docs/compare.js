@@ -567,8 +567,10 @@ window.USCORE_BUILD = Object.assign(window.USCORE_BUILD || {}, { compare: true }
     const q = new URLSearchParams(location.search);
     ["a", "b"].forEach((k, i) => {
       let id = q.get(k);
-      if (!id || !state.byPlayer[id]) id = ["694973", "691587"][i];          // defaults
-      if (!state.byPlayer[id]) return;
+      // Opened from a pitcher with just one side given: leave the other empty to be searched.
+      const oneGiven = q.get("a") || q.get("b");
+      if ((!id || !state.byPlayer[id]) && !oneGiven) id = ["694973", "691587"][i];   // defaults
+      if (!id || !state.byPlayer[id]) return;
       const yrs = seasonsOf(id);
       const want = Number(q.get("s" + k));
       state.slots[k] = { id, season: yrs.includes(want) ? want : yrs[0] };
@@ -578,6 +580,10 @@ window.USCORE_BUILD = Object.assign(window.USCORE_BUILD || {}, { compare: true }
     $("cmp-arm").addEventListener("change", (e) => { state.arm = e.target.checked; draw(); syncUrl(); });
     $("cmp-cloud").addEventListener("change", (e) => { state.cloud = e.target.checked; draw(); });
     refresh();
+    if (!state.slots.a || !state.slots.b) {
+      const empty = document.querySelector(`input[data-search="${state.slots.a ? "b" : "a"}"]`);
+      if (empty) empty.focus();
+    }
   }
 
   init();
