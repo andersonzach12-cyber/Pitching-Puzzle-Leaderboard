@@ -38,10 +38,12 @@ const state = {
   zone: true,
   cloud: true,
   cloudHand: "all",
+  avg: false,              // league-average release point(s)
   avatarId: "auto",        // "auto" = first pitcher, "none", or a player id
   hot: null,               // key of the dot being hovered
   hotKeys: new Set(),      // every dot currently highlighted (one, or a whole season)
   points: [],              // dots currently drawn
+  avgPoints: [],           // league-average markers currently drawn
 };
 window.dvState = state;
 // Test/debug hook: where a dot sits on screen, in client pixels.
@@ -280,6 +282,40 @@ if (renderer) {
 
 const armSide = (hand, x) => (hand === "R" ? -x : x); // + = toward the throwing-arm side
 
+// League-average release point: the pitch-weighted mean of every pitcher-season, per hand,
+// since a lefty's release sits on the opposite side of the rubber from a righty's.
+const AVG_COLOR = "#d4a418";
+const avgCache = {};
+function leagueAvg(season, hand) {
+  const k = `${season}-${hand}`;
+  if (avgCache[k]) return avgCache[k];
+  const acc = { x: 0, z: 0, e: 0, a: 0, wx: 0, we: 0, wa: 0, n: 0 };
+  Object.values(state.data.pitchers).forEach((p) => {
+    if (p.h !== hand) return;
+    const s = p.s[String(season)];
+    if (!s || s.x == null || s.z == null) return;
+    const w = s.p || 1;
+    acc.x += s.x * w; acc.z += s.z * w; acc.wx += w; acc.n += 1;
+    if (s.e != null) { acc.e += s.e * w; acc.we += w; }
+    if (s.a != null) { acc.a += s.a * w; acc.wa += w; }
+  });
+  avgCache[k] = acc.n ? { x: acc.x / acc.wx, z: acc.z / acc.wx, e: acc.we ? acc.e / acc.we : null, a: acc.wa ? acc.a / acc.wa : null, count: acc.n } : null;
+  return avgCache[k];
+}
+
+function buildAvgPoints() {
+  if (!state.avg || !state.data) return [];
+  const hands = [...new Set(state.selected.map((sel) => (state.data.pitchers[sel.id] || {}).h).filter(Boolean))];
+  if (!hands.length) hands.push("R", "L");
+  const out = [];
+  [...state.seasons].sort((a, b) => a - b).forEach((yr) => hands.sort().reverse().forEach((h) => {
+    const a = leagueAvg(yr, h);
+    if (a) out.push({ key: `avg-${h}-${yr}`, isAvg: true, pid: null, name: `League average ${h === "R" ? "RHP" : "LHP"}`, hand: h, season: yr, pitch: null, x: a.x, z: a.z, e: a.e, a: a.a, n: a.count, color: AVG_COLOR });
+  }));
+  return out;
+}
+const allPoints = () => state.points.concat(state.avgPoints);
+
 function buildPoints() {
   const pts = [];
   const seasons = [...state.seasons].sort((a, b) => a - b);
@@ -375,7 +411,37 @@ function drawDots() {
       dotGroup.add(line);
     });
   }
+  drawAvgMarkers();
   applyHot();
+}
+
+const avgGeo = new THREE.OctahedronGeometry(0.3, 0);
+const avgEdges = new THREE.EdgesGeometry(avgGeo);
+function drawAvgMarkers() {
+  state.avgPoints = buildAvgPoints();
+  const seasons = [...new Set(state.avgPoints.map((p) => p.season))].sort((a, b) => a - b);
+  state.avgPoints.forEach((p) => {
+    const rank = seasons.indexOf(p.season);
+    const opacity = seasons.length > 1 ? 0.55 + 0.45 * (rank / (seasons.length - 1)) : 1;
+    const pos = world(p.x, p.z, p.e == null ? 6.0 : p.e);
+    const mat = new THREE.MeshStandardMaterial({ color: AVG_COLOR, roughness: 0.35, metalness: 0.2, transparent: opacity < 1, opacity });
+    const m = new THREE.Mesh(avgGeo, mat);
+    m.position.copy(pos);
+    m.renderOrder = 6;
+    m.userData = { key: p.key, baseOpacity: opacity };
+    m.add(new THREE.LineSegments(avgEdges, new THREE.LineBasicMaterial({ color: 0x3b2f00 })));
+    dotGroup.add(m);
+    dotMeshes.push(m);
+    const floor = MOUND_TOP + 0.01;
+    dotGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([pos, new THREE.Vector3(pos.x, floor, pos.z)]), new THREE.LineDashedMaterial({ color: 0x8a6d00, dashSize: 0.12, gapSize: 0.1, transparent: true, opacity: 0.6 })).computeLineDistances());
+    if (state.labels) {
+      const el = document.createElement("div");
+      el.className = "dv-dot-label dv-avg-label";
+      el.dataset.x = pos.x; el.dataset.y = pos.y; el.dataset.z = pos.z; el.dataset.key = p.key;
+      el.textContent = `Lg avg ${p.hand}HP '${String(p.season).slice(2)}`;
+      labelLayer.appendChild(el);
+    }
+  });
 }
 
 function drawCloud() {
@@ -549,11 +615,11 @@ function setHot(key) {
 // Hovering a season chip highlights that season's release for every selected pitcher and
 // shows their delivery numbers for it.
 function hoverSeason(yr) {
-  const keys = state.points.filter((p) => p.season === yr).map((p) => p.key);
+  const keys = allPoints().filter((p) => p.season === yr).map((p) => p.key);
   const rows = state.selected.map((sel) => {
     const p = state.data.pitchers[sel.id], a = p && p.s[String(yr)];
     return a && a.x != null ? { key: `${sel.id}-${yr}`, name: p.n, hand: p.h, season: yr, pitch: null, x: a.x, z: a.z, e: a.e, a: a.a, n: a.p, color: sel.color } : null;
-  }).filter(Boolean);
+  }).filter(Boolean).concat(state.avgPoints.filter((p) => p.season === yr));
   state.hot = keys[0] || null;
   state.hotKeys = new Set(keys);
   applyHot();
@@ -576,7 +642,7 @@ function pointToTip(ev) {
   // Hovered dots ignore depth, so test against everything and take the nearest.
   const hit = ray.intersectObjects(dotMeshes, false)[0];
   if (!hit) { tip.hidden = true; setHot(null); canvas.style.cursor = ""; return; }
-  const p = state.points.find((q) => q.key === hit.object.userData.key);
+  const p = allPoints().find((q) => q.key === hit.object.userData.key);
   setHot(p.key);
   canvas.style.cursor = "pointer";
   tip.hidden = false;
@@ -592,12 +658,13 @@ if (renderer) {
 
 function tipHtml(p) {
   const side = armSide(p.hand, p.x);
-  return `<strong style="color:${p.color}">${esc(displayName(p.name))}</strong> &middot; ${p.season}${p.pitch ? " &middot; " + esc(PITCH_NAME[p.pitch] || p.pitch) : ""}<br>` +
+  const who = p.isAvg ? esc(p.name) : esc(displayName(p.name));
+  return `<strong style="color:${p.isAvg ? "#8a6d00" : p.color}">${who}</strong> &middot; ${p.season}${p.pitch ? " &middot; " + esc(PITCH_NAME[p.pitch] || p.pitch) : ""}<br>` +
     `Height <b>${p.z.toFixed(2)} ft</b><br>` +
     `Side <b>${Math.abs(side).toFixed(2)} ft</b> ${side >= 0 ? "arm side" : "glove side"}<br>` +
     (p.e != null ? `Extension <b>${p.e.toFixed(2)} ft</b><br>` : "") +
     (p.a != null ? `Arm angle <b>${p.a.toFixed(1)}&deg;</b><br>` : "") +
-    `<span class="dv-tip-n">${p.n.toLocaleString("en-US")} pitches</span>`;
+    `<span class="dv-tip-n">${p.isAvg ? `${p.n.toLocaleString("en-US")} pitchers, pitch-weighted` : `${p.n.toLocaleString("en-US")} pitches`}</span>`;
 }
 
 // --------------------------------------------------------------------------
@@ -667,6 +734,7 @@ function renderLegend() {
   } else {
     el.innerHTML = state.selected.map((s) => `<span><i style="background:${s.color}"></i>${esc(displayName(state.data.pitchers[s.id].n))}</span>`).join("");
   }
+  if (state.avg && state.avgPoints.length) el.innerHTML += `<span class="dv-legend-avg"><i></i>League-average release</span>`;
   if (state.cloud && state.cloudCount) {
     el.innerHTML += `<span class="dv-legend-cloud"><i></i>League (${state.cloudCount.toLocaleString("en-US")} pitcher-seasons)</span>`;
   }
@@ -687,6 +755,7 @@ function renderTable() {
     const gaps = [...state.seasons].filter((y) => !p.s[String(y)]).sort();
     if (gaps.length) missing.push(`${displayName(p.n)}: no data for ${gaps.join(", ")}`);
   });
+  const avgRows = state.avgPoints.slice().sort((a, b) => b.season - a.season || a.hand.localeCompare(b.hand));
   host.innerHTML = `
     <table class="dv-tbl">
       <thead><tr><th>Pitcher</th><th>Season</th>${state.split ? "<th>Pitch</th>" : ""}<th>Height (ft)</th><th>Side (ft)</th><th>Extension (ft)</th><th>Arm angle</th><th>Pitches</th></tr></thead>
@@ -696,6 +765,12 @@ function renderTable() {
           <td><span class="dv-swatch" style="background:${p.color}"></span>${esc(displayName(p.name))}</td><td>${p.season}</td>${state.split ? `<td>${esc(PITCH_NAME[p.pitch] || p.pitch)}</td>` : ""}
           <td>${p.z.toFixed(2)}</td><td>${Math.abs(side).toFixed(2)} ${side >= 0 ? "A" : "G"}</td><td>${p.e == null ? "-" : p.e.toFixed(2)}</td>
           <td>${p.a == null ? "-" : p.a.toFixed(1) + "\u00b0"}</td><td>${p.n.toLocaleString("en-US")}</td></tr>`;
+      }).join("")}${avgRows.map((p) => {
+        const side = armSide(p.hand, p.x);
+        return `<tr class="dv-avg-row" data-key="${p.key}">
+          <td><span class="dv-swatch dv-swatch-avg"></span>${esc(p.name)}</td><td>${p.season}</td>${state.split ? "<td>All</td>" : ""}
+          <td>${p.z.toFixed(2)}</td><td>${Math.abs(side).toFixed(2)} ${side >= 0 ? "A" : "G"}</td><td>${p.e == null ? "-" : p.e.toFixed(2)}</td>
+          <td>${p.a == null ? "-" : p.a.toFixed(1) + "\u00b0"}</td><td>${p.n.toLocaleString("en-US")} pitchers</td></tr>`;
       }).join("")}</tbody>
     </table>
     <p class="pc-note">Side: distance from the center of the rubber, A = arm side, G = glove side. Height is above the ground.${missing.length ? " " + esc(missing.join(" \u00b7 ")) + "." : ""}</p>`;
@@ -767,7 +842,7 @@ searchEl.addEventListener("keydown", (e) => {
 });
 document.addEventListener("click", (e) => { if (!suggest.contains(e.target) && e.target !== searchEl) suggest.hidden = true; });
 
-[["dv-split", "split"], ["dv-connect", "connect"], ["dv-labels", "labels"], ["dv-zone", "zone"], ["dv-cloud", "cloud"]].forEach(([id, key]) => {
+[["dv-split", "split"], ["dv-connect", "connect"], ["dv-labels", "labels"], ["dv-zone", "zone"], ["dv-cloud", "cloud"], ["dv-avg", "avg"]].forEach(([id, key]) => {
   $(id).addEventListener("change", (e) => {
     state[key] = e.target.checked;
     if (key === "zone") { zoneGroup.visible = state.zone; requestRender(); return; }
@@ -783,6 +858,7 @@ function syncUrl() {
   const u = new URLSearchParams();
   state.selected.forEach((s) => u.append("player_id", s.id));
   if (state.seasons.size) u.set("seasons", [...state.seasons].sort().join(","));
+  if (state.avg) u.set("avg", "1");
   const qs = u.toString();
   history.replaceState(null, "", qs ? `?${qs}` : location.pathname);
 }
@@ -812,6 +888,7 @@ async function boot() {
   const ids = params.getAll("player_id");
   const fromUrl = (params.get("seasons") || "").split(",").map(Number).filter((y) => state.data.seasons.includes(y));
   if (fromUrl.length) state.seasons = new Set(fromUrl);
+  if (params.get("avg") === "1") { state.avg = true; $("dv-avg").checked = true; }
   ids.forEach(addPitcher);
   if (!state.selected.length) addPitcher("694973");   // a sensible first view
   if (!state.selected.length) refresh();
