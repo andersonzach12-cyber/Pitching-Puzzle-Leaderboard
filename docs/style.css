@@ -1462,3 +1462,11 @@ body:has(main.dv-page) { --page-w: 1200px; }
 
 .dv-cmp { font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent-strong); text-decoration: none; margin-right: 0.5rem; white-space: nowrap; }
 .dv-cmp:hover { text-decoration: underline; }
+
+/* League-average release marker */
+.dv-legend-avg i { background: #d4a418; border-radius: 1px !important; transform: rotate(45deg) scale(0.9); box-shadow: 0 0 0 1px #3b2f00; }
+.dv-swatch-avg { border-radius: 1px; background: #d4a418; transform: rotate(45deg) scale(0.8); box-shadow: 0 0 0 1px #3b2f00; }
+.dv-tbl tr.dv-avg-row td { background: #fbf6e3; font-style: italic; }
+.dv-tbl tr.dv-avg-row:first-of-type td, .dv-tbl tr.dv-avg-row:first-child td { border-top: 2px solid var(--line); }
+.dv-dot-label.dv-avg-label { color: #8a6d00; }
+.dv-dot-label.dv-avg-label { margin-top: 15px; }
