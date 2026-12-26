@@ -53,6 +53,7 @@ this (2026-10-02), not assumed:
 from __future__ import annotations
 
 import pandas as pd
+import numpy as np
 
 # Reuses refresh.py's actual constants/thresholds and scoring function
 # UNCHANGED, so historical rows are held to the exact same quality bar and
@@ -116,6 +117,48 @@ def build_delivery_from_arsenal(path: str, season: int) -> pd.DataFrame:
     }).reset_index().rename(columns={"index": "player_id"})
     n_with_arm_angle = out["arm_angle_deg"].notna().sum()
     print(f"[{season}] delivery: {len(out)} pitchers, {n_with_arm_angle} with an arm_angle reading.")
+    return out
+
+
+def infer_handedness_from_arsenal(path: str, season: int) -> pd.DataFrame:
+    """One row per pitcher (player_id, p_throws) for build_delivery_quotients'
+    horizontal_release_ft flip. ADDED 2026-12-25: historical delivery was
+    being built with handedness=None, so release_pos_x stayed in Statcast's
+    catcher's-view convention -- lefties positive, righties negative, two
+    mirror-image clusters -- and every historical delivery_modifier's
+    horizontal-release term was measured against a blended bimodal
+    population (an ordinary release read as unusual just for being one
+    hand). It also contaminated the 2026-10-12 component-overlap audit
+    (see DELIVERY_COMPONENT_WEIGHT in refresh.py).
+
+    Uses an explicit hand column if the export carries one; otherwise infers
+    the hand from the sign of the pitcher's pitch-count-weighted
+    release_pos_x (positive -> L, negative -> R). That split is clean: the
+    distribution is cleanly bimodal and the live pipeline's real p_throws
+    lines up with the sign 5/5 on the names checked when the live flip was
+    added. An exact-zero or missing reading resolves to neither, which
+    build_delivery_quotients already treats as a neutral (missing)
+    horizontal reading."""
+    raw = pd.read_csv(path)
+    raw["player_id"] = pd.to_numeric(raw["player_id"], errors="coerce").astype("Int64")
+    for col in ("p_throws", "pitch_hand", "throws"):
+        if col in raw.columns:
+            hand = (raw.dropna(subset=["player_id"])
+                       .groupby("player_id")[col].agg(lambda s: s.dropna().astype(str).str.upper().str[:1].mode().iat[0]
+                                                      if s.notna().any() else None))
+            out = hand.rename("p_throws").reset_index()
+            print(f"[{season}] handedness: from '{col}' column, {out['p_throws'].isin(['L', 'R']).sum()} resolved.")
+            return out
+    x = pd.to_numeric(raw["release_pos_x"], errors="coerce")
+    w = pd.to_numeric(raw["pitches"], errors="coerce").where(x.notna())
+    mean_x = (x * w).groupby(raw["player_id"]).sum() / w.groupby(raw["player_id"]).sum()
+    p_throws = pd.Series(
+        np.where(mean_x > 0, "L", np.where(mean_x < 0, "R", None)), index=mean_x.index, name="p_throws"
+    )
+    out = p_throws.reset_index().rename(columns={"index": "player_id"})
+    print(f"[{season}] handedness: inferred from release_pos_x sign -- "
+          f"{(out['p_throws'] == 'L').sum()} L, {(out['p_throws'] == 'R').sum()} R, "
+          f"{out['p_throws'].isna().sum()} unresolved.")
     return out
 
 
@@ -300,7 +343,8 @@ def run_historical_quotients(arsenal_files: dict[int, str],
             print(f"[{season}] no active-spin file provided -- active_spin_pct stays missing for this season.")
 
         delivery_raw = build_delivery_from_arsenal(arsenal_path, season)
-        delivery = build_delivery_quotients(pitch_metrics["player_id"], delivery_raw)
+        handedness = infer_handedness_from_arsenal(arsenal_path, season)
+        delivery = build_delivery_quotients(pitch_metrics["player_id"], delivery_raw, handedness)
 
         # compute_pitch_quotients itself only ever groups by pitch_type --
         # feeding it this one season's rows in isolation is what makes the
