@@ -180,21 +180,13 @@ SL_TO_ST_RECLASSIFY = {
 # level before the groupby below -- so a pitcher here who already throws a
 # separate, distinct slider (Soriano, Singer, Pérez, Bachar) has this pitch
 # correctly MERGED into that same arsenal slot via the ordinary groupby/mean.
-#
-# 2026-12 follow-up: three of the four pitchers above who already throw a
-# separate slider -- Soriano (666277), Pérez (691587) and Bachar (669199) --
-# were REMOVED from this set. Checked against the 2026 Savant export, each
-# throws two clearly distinct breaking balls (slider vs sweeper 3-5 mph and
-# 6-7 in of horizontal break apart, both at 9-22% usage), and merging them
-# blended two different shapes into one dot and one score. They now keep a
-# separate SL and ST, the same way Nolan McLean's are kept. Singer (663903)
-# stays merged: his slider and sweeper are within 1 mph and ~2.5 in of
-# horizontal break of each other, so scoring them apart would split what is
-# really one pitch.
 ST_TO_SL_RECLASSIFY = {
-    663903,  # Singer, Brady -- merges into his existing SL (shapes nearly identical)
+    666277,  # Soriano, George -- merges into his existing SL
+    663903,  # Singer, Brady -- merges into his existing SL
     700712,  # Ureña, Walbert
     661395,  # Duran, Jhoan
+    691587,  # Pérez, Eury -- merges into his existing SL
+    669199,  # Bachar, Lake -- merges into his existing SL
     678394,  # Bello, Brayan
     666200,  # Luzardo, Jesús
 }
@@ -2734,12 +2726,65 @@ EXTENSION_LOW_DISCOUNT = 0.5
 # level; the pitchers who do move are specifically the ones whose credit
 # today rides almost entirely on extension and nothing else distinctive
 # (Smith, Whitlock, Rodriguez, Heuer, Taylor, Watson, Estrada, Gilbert).
+#
+# REVISITED 2026-12-25, horizontal_release_ft 1.0 -> 0.5. The 2026-10-12
+# entry above cleared horizontal_release_ft as independent of the other
+# components (r<=0.14 on credited |z| terms). That audit ran on the pooled
+# historical arsenal exports, which (see build_delivery_quotients'
+# docstring) carried no handedness -- so lefties' and righties' release
+# sides sat in two mirror-image clusters and the correlation was measured
+# on a bimodal mix, not on real arm-side distance. Re-audited on the live
+# 2026 population, which IS handedness-normalized (all 827 readings
+# arm-side positive): horizontal_release_ft correlates with arm_angle_deg
+# at r=-0.91 raw / +0.80 on credited |z| terms -- a BIGGER overlap than the
+# arm_angle/release_height pair (0.80 raw / 0.53 credited) that already got
+# discounted to 0.5/0.5. Mechanical, same as that pair: Savant derives arm
+# angle from the release point relative to the shoulder, so a low slot
+# simply is a lower, wider release. Arm angle + release height explain 85%
+# of horizontal release's variance (2.4" of independent spread vs 6.2"
+# raw). Discounted to 0.5 to match the existing pair. Effect alone: 242/827
+# pitchers move >=0.02 in delivery_modifier, 10 move >=0.05, max -0.05/
+# +0.06; clip rate unchanged.
 DELIVERY_COMPONENT_WEIGHT = {
     "extension_ft": 0.8,
     "arm_angle_deg": 0.5,
     "release_height_ft": 0.5,
-    "horizontal_release_ft": 1.0,
+    "horizontal_release_ft": 0.5,
 }
+
+# Release height FOR THE SLOT (added 2026-12-25). The four components above
+# are each scored against the league on their own, which (a) double-counts
+# the shared arm-slot trait and (b) misses rare COMBINATIONS -- e.g. Trevor
+# Rogers releases at a dead-average height (51st pct) with a low arm angle
+# (-1.1 SD); neither looks extreme alone, but for a pitcher releasing at
+# his height that slot is -2.0 SD (2nd pct). This term credits release
+# height that is unusual GIVEN the arm angle: the standardized residual of
+# release_height_ft's z on arm_angle_deg's z (simple OLS, fit within the
+# season on pitchers with both readings), entering both quotients with the
+# same |z| / |z|^0.5 shape as every other component. Physically it picks
+# up what arm angle can't see -- pitcher height and how far down the mound
+# he gets before release (Verlander/Wells/Fairbanks high for their slot).
+#
+# Weight 0.45 is information-matched, not swept-to-taste: in the 2026
+# population arm angle explains 63.8% of release height's variance and
+# arm angle + release height explain 85.2% of horizontal release's, so in
+# independent-information units the slot is 66% arm angle, 24% release
+# height-for-slot, 10% horizontal-for-slot. A Shapley split of the credited
+# slot score showed the pre-change model running 91% / 3% / 6% (release
+# height's credit almost entirely duplicated arm angle's). Swept the new
+# term 0-0.75 in 0.05 steps: no cliff anywhere (mover counts and clip rate
+# rise smoothly), and its Shapley share hits the 24% target at 0.45
+# (72% / 24% / 4%). A horizontal-for-slot term would be the matching way
+# to lift the remaining 4% toward its 10% target -- deliberately NOT added
+# yet (only 2.4" of independent spread); left as a separate decision.
+# Effect (with the horizontal_release_ft discount above), vs the prior
+# model: 534/827 move >=0.02 in delivery_modifier, 30 at ceiling / 16 at
+# floor (was 28 / 13). Named: Trevor Rogers 1.056->1.098, Verlander 1.175->
+# 1.247, Wells 1.133->1.215, Cristopher Sanchez 1.038->1.117, Sale 1.288->
+# 1.172 (his height/width are exactly what his slot predicts, so the one
+# trait stops being paid three ways), McFarlane 0.944->0.910, Glasnow flat
+# 1.289, Tim Hill / Tyler Rogers stay pinned at DELIVERY_MODIFIER_MAX.
+RELEASE_HEIGHT_FOR_SLOT_WEIGHT = 0.45
 
 
 def build_delivery_quotients(
@@ -2787,7 +2832,11 @@ def build_delivery_quotients(
     column available to source it from -- same "can't normalize what we
     don't have" handling as a pitcher missing from the arm-angle leaderboard
     entirely. The live pipeline (run(), below) has real p_throws for every
-    pitch and passes it through.
+    pitch and passes it through. UPDATED 2026-12-25: the historical path
+    now passes one too (historical_ingest.infer_handedness_from_arsenal,
+    hand inferred from the sign of release_pos_x when the export has no
+    hand column) -- before that, every historical season's horizontal-
+    release term was scored against an un-normalized bimodal population.
     """
     known_ids = set(delivery["player_id"])  # players actually present on the arm-angle leaderboard
 
@@ -2855,12 +2904,29 @@ def build_delivery_quotients(
 
     other_components = ["arm_angle_deg", "release_height_ft", "horizontal_release_ft"]
 
+    # Release height FOR THE SLOT -- see RELEASE_HEIGHT_FOR_SLOT_WEIGHT.
+    # Fit only on pitchers with BOTH real readings (the *_z columns above
+    # have missing values filled with 0, which would drag the fit toward
+    # the origin); anyone missing either reading gets a neutral 0, same
+    # convention as a missing component.
+    raw_aa_z = zscore(delivery["arm_angle_deg"])
+    raw_rh_z = zscore(delivery["release_height_ft"])
+    both = raw_aa_z.notna() & raw_rh_z.notna()
+    delivery["release_height_for_slot_z"] = 0.0
+    if both.sum() >= 3 and raw_aa_z[both].std(ddof=0) > 0:
+        slope, intercept = np.polyfit(raw_aa_z[both], raw_rh_z[both], 1)
+        resid = raw_rh_z[both] - (intercept + slope * raw_aa_z[both])
+        resid_sd = resid.std(ddof=0)
+        if resid_sd and not math.isnan(resid_sd):
+            delivery.loc[both, "release_height_for_slot_z"] = resid / resid_sd
+
     delivery["delivery_quotient"] = (
         extension_weight * delivery["extension_ft_z"].abs()
         + sum(
             DELIVERY_COMPONENT_WEIGHT[c] * delivery[f"{c}_z"].abs()
             for c in other_components
         )
+        + RELEASE_HEIGHT_FOR_SLOT_WEIGHT * delivery["release_height_for_slot_z"].abs()
     )
     delivery["adj_delivery_quotient"] = (
         extension_weight * delivery["extension_ft_z"].abs().pow(0.5)
@@ -2868,6 +2934,7 @@ def build_delivery_quotients(
             DELIVERY_COMPONENT_WEIGHT[c] * delivery[f"{c}_z"].abs().pow(0.5)
             for c in other_components
         )
+        + RELEASE_HEIGHT_FOR_SLOT_WEIGHT * delivery["release_height_for_slot_z"].abs().pow(0.5)
     )
 
     # A second, "meta" z-score: not how unusual the delivery is in absolute
