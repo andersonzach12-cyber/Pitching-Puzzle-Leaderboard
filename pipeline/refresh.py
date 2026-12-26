@@ -3039,6 +3039,99 @@ def apply_delivery_modifier(base: pd.Series, modifier: pd.Series) -> pd.Series:
     return base.where(base < 0, base * modifier).where(base >= 0, base / modifier)
 
 
+# Slot-adjusted movement (added 2026-12-25). For pitch types listed here,
+# a movement term is scored as a blend of how unusual the movement is
+# against the league (raw z) and how unusual it is FOR THE PITCHER'S ARM
+# SLOT (the standardized residual of the movement z on arm angle + arm
+# angle^2, fit within the season and pitch type):
+#     term = a * |slot residual z| + (1 - a) * |raw z|
+# with each part keeping the term's existing sign-dependent discount.
+#
+# FF, a = 1.0 for both IVB and horizontal ("credit each trait once").
+# Arm angle explains 59.9% of four-seam IVB and 36.6% of horizontal
+# (release height, extension and horizontal release add <1 pt each; the
+# angle^2 term adds ~2 pts by bending the fit for low slots). Leftover
+# spread once the slot is accounted for: 1.6" IVB, 2.7" horizontal. Raw
+# credited IVB overlapped the delivery slot score at r=0.51 (horizontal
+# 0.30) -- a low slot was paid once through delivery_modifier and again
+# through flat carry. At a=1.0 both overlaps go to ~0 (-0.01 / 0.01). Swept
+# a = 0-1.0: overlap falls and movement rises smoothly, no cliff, so the
+# choice is a design call (count it once vs. keep league-wide rarity),
+# made 2026-12-25. Effect on FF display scores (vs. the same day's
+# delivery changes): IVB step moves 158 four-seamers >=5 pts, 30 >=10, range
+# -16/+17; horizontal step adds little (2 move >=5). Named: Eury Perez 134
+# ->148, Sheehan 107->117, McFarlane 114->120, Pallante 105->117 (carries far
+# LESS than his slot predicts -- the abs shape credits that too), Sale 121
+# ->109, Verlander 100->94, Misiorowski 144->154. A pitcher without an arm
+# angle reading (or a historical season before 2020) gets a neutral 0
+# residual; if no slot model can be fit for a season the term falls back
+# to raw only. SI / CH / FS are planned next, one at a time.
+SLOT_ADJUSTED_MOVEMENT = {
+    "FF": {"ivb_in": 1.0, "horizontal_in": 1.0},
+}
+
+
+def fit_slot_movement_model(season_values: pd.Series, season_arm_angle: pd.Series) -> dict | None:
+    """Fit z(movement) ~ 1 + z(arm angle) + z(arm angle)^2 on one season's
+    rows of one pitch type. Returns the parameters needed to score any
+    values (the season's own rows or a single day's) against it, or None
+    when there isn't enough data to fit."""
+    v = pd.to_numeric(season_values, errors="coerce")
+    a = pd.to_numeric(season_arm_angle, errors="coerce")
+    v_mean, v_std = v.mean(), v.std(ddof=0)
+    a_mean, a_std = a.mean(), a.std(ddof=0)
+    if not v_std or not a_std or math.isnan(v_std) or math.isnan(a_std):
+        return None
+    vz, az = (v - v_mean) / v_std, (a - a_mean) / a_std
+    m = vz.notna() & az.notna()
+    if m.sum() < 10:
+        return None
+    X = np.column_stack([np.ones(m.sum()), az[m], az[m] ** 2])
+    coefs = np.linalg.lstsq(X, vz[m].to_numpy(), rcond=None)[0]
+    resid_sd = float(np.std(vz[m].to_numpy() - X @ coefs))
+    if not resid_sd:
+        return None
+    return {"v_mean": v_mean, "v_std": v_std, "a_mean": a_mean, "a_std": a_std,
+            "coefs": coefs, "resid_sd": resid_sd}
+
+
+def slot_residual_z(model: dict, values: pd.Series, arm_angle: pd.Series) -> pd.Series:
+    """Standardized 'movement for the slot' residual; 0 (neutral) where the
+    movement or the arm angle is missing."""
+    vz = (pd.to_numeric(values, errors="coerce") - model["v_mean"]) / model["v_std"]
+    az = (pd.to_numeric(arm_angle, errors="coerce") - model["a_mean"]) / model["a_std"]
+    b0, b1, b2 = model["coefs"]
+    return ((vz - (b0 + b1 * az + b2 * az ** 2)) / model["resid_sd"]).fillna(0.0)
+
+
+def _ivb_sign_discounted_abs(z: pd.Series, pt: str) -> pd.Series:
+    """|z| scaled by the IVB weight override for its side of average,
+    relative to the base IVB weight -- so a blended IVB term can carry each
+    part's own below/above-average discount and then take the base weight."""
+    base = IVB_WEIGHT_OVERRIDE.get(pt, IVB_WEIGHT)
+    below = IVB_WEIGHT_BELOW_AVG_OVERRIDE.get(pt, base) / base
+    above = IVB_WEIGHT_ABOVE_AVG_OVERRIDE.get(pt, base) / base
+    return z.abs() * np.where(z < 0, below, above)
+
+
+def _arm_angle_lookup(delivery: pd.DataFrame | None) -> pd.Series | None:
+    if delivery is None or "arm_angle_deg" not in delivery.columns:
+        return None
+    return delivery.drop_duplicates("player_id").set_index("player_id")["arm_angle_deg"]
+
+
+def _slot_blend(pt: str, col: str, season_values, season_ids, values, ids, arm_angle_by_player):
+    """(a, residual z) for one movement column, or (0.0, None) when the pitch
+    type isn't slot-adjusted or no model can be fit."""
+    a = SLOT_ADJUSTED_MOVEMENT.get(pt, {}).get(col, 0.0)
+    if a <= 0 or arm_angle_by_player is None:
+        return 0.0, None
+    model = fit_slot_movement_model(season_values, season_ids.map(arm_angle_by_player))
+    if model is None:
+        return 0.0, None
+    return a, slot_residual_z(model, values, ids.map(arm_angle_by_player))
+
+
 def compute_pitch_quotients(pitch_metrics: pd.DataFrame, active_spin_fallback: pd.DataFrame,
                              delivery_modifiers: pd.DataFrame) -> pd.DataFrame:
     df = pitch_metrics.copy()
@@ -3076,6 +3169,7 @@ def compute_pitch_quotients(pitch_metrics: pd.DataFrame, active_spin_fallback: p
     df["delivery_modifier"] = df["delivery_modifier"].fillna(1.0)
 
     fastball_baseline = build_fastball_baseline(pitch_metrics)
+    arm_angle_by_player = _arm_angle_lookup(delivery_modifiers)
 
     out_frames = []
     for pt, group in df.groupby("pitch_type"):
@@ -3172,6 +3266,13 @@ def compute_pitch_quotients(pitch_metrics: pd.DataFrame, active_spin_fallback: p
             ivb_z = ivb_z.abs()
         elif IVB_SHAPE.get(pt) == "signed_neg":
             ivb_z = -ivb_z
+        ivb_slot_a, ivb_slot_r = 0.0, None
+        if IVB_SHAPE.get(pt) == "abs" and pt not in ("CH", "FS"):
+            ivb_slot_a, ivb_slot_r = _slot_blend(pt, "ivb_in", group["ivb_in"], group["player_id"],
+                                                 group["ivb_in"], group["player_id"], arm_angle_by_player)
+            if ivb_slot_a > 0:
+                ivb_z = (ivb_slot_a * _ivb_sign_discounted_abs(ivb_slot_r, pt)
+                         + (1 - ivb_slot_a) * _ivb_sign_discounted_abs(ivb_z_raw.fillna(0.0), pt))
         # fillna(0.0): a pitch_type group that's 100% unresolved-handedness
         # (see _aggregate_pitch_events) produces a NaN horizontal_in mean --
         # treat that the same as every other "we don't have a trustworthy
@@ -3217,6 +3318,11 @@ def compute_pitch_quotients(pitch_metrics: pd.DataFrame, active_spin_fallback: p
             horiz_z = horiz_z.abs()
         elif HORIZ_SHAPE.get(pt) == "signed_neg":
             horiz_z = -horiz_z
+        if HORIZ_SHAPE.get(pt) == "abs":
+            h_slot_a, h_slot_r = _slot_blend(pt, "horizontal_in", group["horizontal_in"], group["player_id"],
+                                             group["horizontal_in"], group["player_id"], arm_angle_by_player)
+            if h_slot_a > 0:
+                horiz_z = h_slot_a * h_slot_r.abs() + (1 - h_slot_a) * horiz_z
         spin_z_raw_signed = zscore(group["spin_rpm"])
         spin_z = spin_z_raw_signed
         if pt == "CH":
@@ -3284,6 +3390,8 @@ def compute_pitch_quotients(pitch_metrics: pd.DataFrame, active_spin_fallback: p
             ivb_weight = pd.Series(base_ivb_weight, index=group.index)
             ivb_weight[ivb_z_raw >= 0] = above_avg_ivb_weight
         else:
+            ivb_weight = base_ivb_weight
+        if ivb_slot_a > 0:  # discounts already folded into ivb_z (see _ivb_sign_discounted_abs)
             ivb_weight = base_ivb_weight
 
         # Velocity's own conditional weight, the mirror of the IVB one just
@@ -3357,7 +3465,8 @@ def _season_pop_zscore(day_values: pd.Series, season_values: pd.Series) -> pd.Se
 
 
 def compute_daily_display_scores(daily_agg: pd.DataFrame, pitch_metrics: pd.DataFrame,
-                                   fastball_baseline: pd.DataFrame, game_date: str) -> pd.DataFrame:
+                                   fastball_baseline: pd.DataFrame, game_date: str,
+                                   delivery: pd.DataFrame | None = None) -> pd.DataFrame:
     """Rescore a single day's pitches (`daily_agg`, from
     compute_daily_pitch_aggregates) onto the exact same uScore+ yardstick as
     the season leaderboard, for the home page's "Yesterday's Best Pitches"
@@ -3395,6 +3504,7 @@ def compute_daily_display_scores(daily_agg: pd.DataFrame, pitch_metrics: pd.Data
       every other z-score here.
     """
     out_frames = []
+    arm_angle_by_player = _arm_angle_lookup(delivery)  # for SLOT_ADJUSTED_MOVEMENT
     for pt, day_group in daily_agg.groupby("pitch_type"):
         season_group = pitch_metrics[pitch_metrics["pitch_type"] == pt]
         if season_group.empty:
@@ -3465,6 +3575,13 @@ def compute_daily_display_scores(daily_agg: pd.DataFrame, pitch_metrics: pd.Data
             ivb_z = ivb_z.abs()
         elif IVB_SHAPE.get(pt) == "signed_neg":
             ivb_z = -ivb_z
+        ivb_slot_a, ivb_slot_r = 0.0, None
+        if IVB_SHAPE.get(pt) == "abs" and pt not in ("CH", "FS"):
+            ivb_slot_a, ivb_slot_r = _slot_blend(pt, "ivb_in", season_group["ivb_in"], season_group["player_id"],
+                                                 day_group["ivb_in"], day_group["player_id"], arm_angle_by_player)
+            if ivb_slot_a > 0:
+                ivb_z = (ivb_slot_a * _ivb_sign_discounted_abs(ivb_slot_r, pt)
+                         + (1 - ivb_slot_a) * _ivb_sign_discounted_abs(ivb_z_raw.fillna(0.0), pt))
 
         # Same neutral-on-NaN handling as compute_pitch_quotients' horiz_z --
         # see the comment there.
@@ -3473,6 +3590,11 @@ def compute_daily_display_scores(daily_agg: pd.DataFrame, pitch_metrics: pd.Data
             horiz_z = horiz_z.abs()
         elif HORIZ_SHAPE.get(pt) == "signed_neg":
             horiz_z = -horiz_z
+        if HORIZ_SHAPE.get(pt) == "abs":
+            h_slot_a, h_slot_r = _slot_blend(pt, "horizontal_in", season_group["horizontal_in"], season_group["player_id"],
+                                             day_group["horizontal_in"], day_group["player_id"], arm_angle_by_player)
+            if h_slot_a > 0:
+                horiz_z = h_slot_a * h_slot_r.abs() + (1 - h_slot_a) * horiz_z
 
         spin_z_raw_signed = _season_pop_zscore(day_group["spin_rpm"], season_group["spin_rpm"])
         spin_z = spin_z_raw_signed
@@ -3509,6 +3631,8 @@ def compute_daily_display_scores(daily_agg: pd.DataFrame, pitch_metrics: pd.Data
             ivb_weight = pd.Series(base_ivb_weight, index=day_group.index)
             ivb_weight[ivb_z_raw >= 0] = above_avg_ivb_weight
         else:
+            ivb_weight = base_ivb_weight
+        if ivb_slot_a > 0:  # discounts already folded into ivb_z (see _ivb_sign_discounted_abs)
             ivb_weight = base_ivb_weight
 
         # Same per-row conditional velocity weight as compute_pitch_quotients
@@ -3958,7 +4082,7 @@ def run():
                 else:
                     fastball_baseline = build_fastball_baseline(pitch_metrics_raw)
                     daily_scores = compute_daily_display_scores(
-                        daily_agg, pitch_metrics, fastball_baseline, yesterday_str
+                        daily_agg, pitch_metrics, fastball_baseline, yesterday_str, delivery_full
                     )
                     if daily_scores.empty:
                         print(f"Yesterday's best pitches: {len(daily_agg)} daily aggregate row(s) for "
