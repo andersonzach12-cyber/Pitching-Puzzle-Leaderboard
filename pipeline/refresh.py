@@ -3065,10 +3065,36 @@ def apply_delivery_modifier(base: pd.Series, modifier: pd.Series) -> pd.Series:
 # ->109, Verlander 100->94, Misiorowski 144->154. A pitcher without an arm
 # angle reading (or a historical season before 2020) gets a neutral 0
 # residual; if no slot model can be fit for a season the term falls back
-# to raw only. SI / CH / FS are planned next, one at a time.
+# to raw only.
+#
+# FIT RANGE (added 2026-12-25, with SI): the slot model is fit only on
+# pitchers within SLOT_FIT_MAX_ABS_Z of the pitch type's mean arm angle,
+# and pitchers beyond it keep RAW scoring (their residual is set to their
+# raw z). A handful of extreme slots were bending the arm-angle^2 curve --
+# on SI, run explained by slot drops 41% -> 37% without them (IVB 63% ->
+# 58%) -- and the uncapped fit, with no peers out there, collapsed their
+# scores (SI: Tyler Rogers 125->68 at -7.4 SD, Tim Hill 112->70, Ryan
+# Thompson 134->103; FF: Hjerpe/Hoffman/Milner/Mills -8 to -13). Nobody
+# shares those slots, so there is no "expected for the slot" to compare
+# them to. With the range, FF named results above are unchanged and the
+# extreme-slot pitchers stay put.
+#
+# SI, a = 1.0 for both IVB and horizontal (same "count it once" call as
+# FF). Within the fit range, slot explains 58% of sinker IVB (2.5" left of
+# 4.1") and 37% of horizontal (1.6" of 2.1"); raw credited IVB overlapped
+# the delivery slot score at r=0.62 (largest of any term reviewed), run
+# 0.35; slot-adjusted, 0.02 / 0.04. Effect: 119 sinkers move >=5 pts, 42
+# >=10, range -37/+25. Drops are low-slot sinkers whose sink and run are
+# what the slot produces (Kevin Kelly 131->94, Weissert 117->96, Topa
+# 117->98, Cuas 112->93, Chase Lee 120->99); gains are heavy sink from
+# ordinary slots (Clay Holmes 118->143, Ashby 124->147, Valdez 103->118,
+# Ginn 107->122, Fried 107->120, Hader 114->125). Webb, Cristopher Sanchez,
+# Chapman barely move.
 SLOT_ADJUSTED_MOVEMENT = {
     "FF": {"ivb_in": 1.0, "horizontal_in": 1.0},
+    "SI": {"ivb_in": 1.0, "horizontal_in": 1.0},
 }
+SLOT_FIT_MAX_ABS_Z = 3.0
 
 
 def fit_slot_movement_model(season_values: pd.Series, season_arm_angle: pd.Series) -> dict | None:
@@ -3083,7 +3109,7 @@ def fit_slot_movement_model(season_values: pd.Series, season_arm_angle: pd.Serie
     if not v_std or not a_std or math.isnan(v_std) or math.isnan(a_std):
         return None
     vz, az = (v - v_mean) / v_std, (a - a_mean) / a_std
-    m = vz.notna() & az.notna()
+    m = vz.notna() & az.notna() & (az.abs() <= SLOT_FIT_MAX_ABS_Z)
     if m.sum() < 10:
         return None
     X = np.column_stack([np.ones(m.sum()), az[m], az[m] ** 2])
@@ -3097,11 +3123,15 @@ def fit_slot_movement_model(season_values: pd.Series, season_arm_angle: pd.Serie
 
 def slot_residual_z(model: dict, values: pd.Series, arm_angle: pd.Series) -> pd.Series:
     """Standardized 'movement for the slot' residual; 0 (neutral) where the
-    movement or the arm angle is missing."""
+    movement or the arm angle is missing. Beyond SLOT_FIT_MAX_ABS_Z the
+    pitcher's raw z is returned instead, so the blend scores him on raw
+    movement only (no peers to define an expected shape)."""
     vz = (pd.to_numeric(values, errors="coerce") - model["v_mean"]) / model["v_std"]
     az = (pd.to_numeric(arm_angle, errors="coerce") - model["a_mean"]) / model["a_std"]
     b0, b1, b2 = model["coefs"]
-    return ((vz - (b0 + b1 * az + b2 * az ** 2)) / model["resid_sd"]).fillna(0.0)
+    r = (vz - (b0 + b1 * az + b2 * az ** 2)) / model["resid_sd"]
+    r = r.where(~(az.abs() > SLOT_FIT_MAX_ABS_Z), vz)
+    return r.fillna(0.0)
 
 
 def _ivb_sign_discounted_abs(z: pd.Series, pt: str) -> pd.Series:
